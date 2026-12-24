@@ -23,6 +23,8 @@ const keys = new Set();
 const colliders = [];
 const remotePlayers = new Map();
 const vehicleModels = new Map();
+const characterMeshes = new Set();
+const vehiclePhotos = new Map();
 const bullets = [];
 const effects = [];
 const profileStorageKey = "warfront.operator";
@@ -57,6 +59,7 @@ let onlineTimer = 0;
 let audioContext;
 let cameraYaw = 0;
 let cameraPitch = 0.18;
+let operatorPhoto = null;
 let profile = null;
 let weaponInfo = null;
 let authMode = "login";
@@ -460,6 +463,128 @@ function createRifle(parent, style, weaponId = "kalashnikov") {
   }
   weapon.position.set(0, 1.3, 0.36);
   parent.add(weapon);
+  return weapon;
+}
+
+function loadImage(url) {
+  return new Promise((resolve, reject) => {
+    const image = new Image();
+    image.onload = () => resolve(image);
+    image.onerror = () => reject(new Error(`Could not load image asset: ${url}`));
+    image.src = url;
+  });
+}
+
+function cutoutImage(image, column, row, columns, rows) {
+  const left = Math.floor((column * image.naturalWidth) / columns);
+  const top = Math.floor((row * image.naturalHeight) / rows);
+  const right = Math.floor(((column + 1) * image.naturalWidth) / columns);
+  const bottom = Math.floor(((row + 1) * image.naturalHeight) / rows);
+  const width = right - left;
+  const height = bottom - top;
+  const output = document.createElement("canvas");
+  output.width = width;
+  output.height = height;
+  const context = output.getContext("2d");
+  if (columns === 1) {
+    const operatorOutline = [
+      [84, 11], [98, 3], [112, 7], [126, 16], [133, 31], [129, 47],
+      [144, 59], [158, 74], [168, 95], [174, 116], [168, 137], [164, 151],
+      [174, 169], [172, 187], [163, 202], [171, 220], [165, 241], [161, 260],
+      [154, 276], [144, 289], [149, 315], [163, 340], [179, 365], [174, 372],
+      [147, 372], [138, 360], [127, 336], [118, 311], [108, 291], [98, 318],
+      [89, 344], [77, 367], [67, 372], [39, 372], [29, 368], [32, 357],
+      [45, 337], [49, 315], [49, 289], [54, 270], [46, 251], [37, 233],
+      [31, 215], [38, 199], [29, 182], [31, 161], [39, 145], [35, 127],
+      [40, 110], [48, 90], [57, 75], [68, 63], [81, 54], [77, 39], [78, 24],
+    ];
+    context.save();
+    context.beginPath();
+    operatorOutline.forEach(([x, y], index) => {
+      const px = (x / 200) * width;
+      const py = (y / 373) * height;
+      if (index === 0) context.moveTo(px, py);
+      else context.lineTo(px, py);
+    });
+    context.closePath();
+    context.clip();
+    context.drawImage(image, left, top, width, height, 0, 0, width, height);
+    context.restore();
+  } else {
+    context.drawImage(image, left, top, width, height, 0, 0, width, height);
+  }
+  const texture = new THREE.CanvasTexture(output);
+  texture.colorSpace = THREE.SRGBColorSpace;
+  texture.needsUpdate = true;
+  return { texture, aspect: output.width / output.height, transparent: columns === 1 };
+}
+
+function applyOperatorPhoto(mesh) {
+  if (!operatorPhoto || mesh.userData.operatorCard) return;
+  for (const part of mesh.userData.proceduralParts || []) {
+    mesh.remove(part);
+    part.traverse((child) => {
+      child.geometry?.dispose();
+      if (Array.isArray(child.material)) child.material.forEach((material) => material.dispose());
+      else child.material?.dispose();
+    });
+  }
+  mesh.userData.proceduralParts = [];
+  const card = new THREE.Group();
+  const shadow = new THREE.Mesh(
+    new THREE.CircleGeometry(0.52, 20),
+    new THREE.MeshBasicMaterial({ color: 0x111610, transparent: true, opacity: 0.3, depthWrite: false }),
+  );
+  shadow.rotation.x = -Math.PI / 2;
+  shadow.position.y = 0.025;
+  shadow.scale.set(0.72, 1.25, 1);
+  card.add(shadow);
+  const portrait = new THREE.Mesh(
+    new THREE.PlaneGeometry(2.65 * operatorPhoto.aspect, 2.65),
+    new THREE.MeshBasicMaterial({
+      map: operatorPhoto.texture,
+      transparent: true,
+      alphaTest: 0.04,
+      side: THREE.DoubleSide,
+      depthWrite: false,
+    }),
+  );
+  portrait.position.y = 1.34;
+  portrait.renderOrder = 2;
+  card.add(portrait);
+
+  const rifle = mesh.userData.rifleVisual;
+  if (rifle) {
+    mesh.remove(rifle);
+    rifle.position.set(-0.8, 1.35, 0.18);
+    rifle.rotation.y = Math.PI / 2;
+    rifle.scale.setScalar(0.82);
+    rifle.traverse((part) => { part.renderOrder = 3; });
+    card.add(rifle);
+  }
+  mesh.add(card);
+  mesh.userData.operatorCard = card;
+}
+
+async function loadPhotoAssets() {
+  const errors = [];
+  try {
+    const image = await loadImage("/img/Screenshot%202026-12-24%20143649.png");
+    operatorPhoto = cutoutImage(image, 0, 0, 1, 1);
+    for (const character of characterMeshes) applyOperatorPhoto(character);
+  } catch (error) {
+    errors.push(error);
+  }
+  try {
+    const image = await loadImage("/iut/Screenshot%202026-12-24%20145606.png");
+    for (let index = 0; index < 20; index += 1) {
+      vehiclePhotos.set(index, cutoutImage(image, index % 5, Math.floor(index / 5), 5, 4));
+    }
+    for (const vehicle of vehicleModels.values()) applyVehiclePhoto(vehicle);
+  } catch (error) {
+    errors.push(error);
+  }
+  return errors;
 }
 
 function createCharacter(style = 0, weaponId = "kalashnikov") {
@@ -514,7 +639,11 @@ function createCharacter(style = 0, weaponId = "kalashnikov") {
     group.add(arm);
     box(group, [0.3, 0.24, 0.36], [side * 0.47, 1.42, 0.14], accentMat, false);
   }
-  createRifle(group, style, weaponId);
+  const rifle = createRifle(group, style, weaponId);
+  group.userData.rifleVisual = rifle;
+  group.userData.proceduralParts = group.children.filter((part) => part !== rifle);
+  characterMeshes.add(group);
+  applyOperatorPhoto(group);
   return group;
 }
 
@@ -576,6 +705,48 @@ const VEHICLE_STARTS = [
   { id: 3, skinId: 15, x: 5, z: 43, yaw: Math.PI, driverId: null },
 ];
 
+function clearVehicleVisual(mesh) {
+  for (const child of [...mesh.children]) {
+    child.traverse((part) => {
+      part.geometry?.dispose();
+      if (Array.isArray(part.material)) part.material.forEach((material) => material.dispose());
+      else part.material?.dispose();
+    });
+    mesh.remove(child);
+  }
+}
+
+function applyVehiclePhoto(model) {
+  const photo = vehiclePhotos.get(model.skinId % 20);
+  if (!photo) return;
+  clearVehicleVisual(model.mesh);
+
+  const shadow = new THREE.Mesh(
+    new THREE.CircleGeometry(1, 24),
+    new THREE.MeshBasicMaterial({ color: 0x111610, transparent: true, opacity: 0.3, depthWrite: false }),
+  );
+  shadow.rotation.x = -Math.PI / 2;
+  shadow.position.y = 0.025;
+  shadow.scale.set(1.05, 1.9, 1);
+  model.mesh.add(shadow);
+
+  const card = new THREE.Group();
+  const vehicleImage = new THREE.Mesh(
+    new THREE.PlaneGeometry(2.4 * photo.aspect, 2.4),
+    new THREE.MeshBasicMaterial({
+      map: photo.texture,
+      transparent: false,
+      side: THREE.DoubleSide,
+      depthWrite: true,
+    }),
+  );
+  vehicleImage.position.set(0, 0.72, 0.02);
+  vehicleImage.renderOrder = 2;
+  card.add(vehicleImage);
+  model.mesh.add(card);
+  model.photoBillboard = card;
+}
+
 function createVehicleModel(state) {
   const mesh = new THREE.Group();
   const color = VEHICLE_PALETTE[state.skinId % VEHICLE_PALETTE.length];
@@ -611,7 +782,9 @@ function createVehicleModel(state) {
   mesh.position.set(state.x, 0, state.z);
   mesh.rotation.y = state.yaw;
   scene.add(mesh);
-  return { id: state.id, mesh, bodyMaterial, skinId: state.skinId, driverId: state.driverId, speed: 0 };
+  const model = { id: state.id, mesh, bodyMaterial, skinId: state.skinId, driverId: state.driverId, speed: 0 };
+  applyVehiclePhoto(model);
+  return model;
 }
 
 function setVehicleState(state) {
@@ -623,6 +796,7 @@ function setVehicleState(state) {
   if (model.skinId !== state.skinId) {
     model.skinId = state.skinId;
     model.bodyMaterial.color.setHex(VEHICLE_PALETTE[state.skinId % VEHICLE_PALETTE.length]);
+    applyVehiclePhoto(model);
   }
   model.mesh.position.set(state.x, 0, state.z);
   model.mesh.rotation.y = state.yaw;
@@ -1119,6 +1293,19 @@ function updateRemotePlayers(delta) {
     remote.mesh.position.z = THREE.MathUtils.damp(remote.mesh.position.z, remote.targetZ, 15, delta);
     remote.mesh.rotation.y = THREE.MathUtils.damp(remote.mesh.rotation.y, remote.targetYaw, 12, delta);
     remote.mesh.visible = remote.alive && remote.vehicleIndex === null;
+  }
+}
+
+function updatePhotoBillboards() {
+  for (const mesh of characterMeshes) {
+    if (mesh.userData.operatorCard) {
+      mesh.userData.operatorCard.rotation.y = cameraYaw - mesh.rotation.y;
+    }
+  }
+  for (const vehicle of vehicleModels.values()) {
+    if (vehicle.photoBillboard) {
+      vehicle.photoBillboard.rotation.y = cameraYaw - vehicle.mesh.rotation.y;
+    }
   }
 }
 
@@ -1758,6 +1945,7 @@ function startSoloMission(missionId) {
     return;
   }
   soloMode = true;
+  clearSoloBots();
   soloBots = [];
   soloRunTime = 0;
   soloDriveTime = 0;
@@ -1863,6 +2051,7 @@ function returnToLobby() {
   gameEnded = false;
   matchReady = false;
   soloMode = false;
+  clearSoloBots();
   soloBots = [];
   activeVehicle = null;
   dropSequence = null;
@@ -1882,6 +2071,13 @@ function returnToLobby() {
   document.querySelector(".objective strong").textContent = "ELIMINATE HOSTILES";
   document.querySelector(".objective small").textContent = "BE THE LAST ONE STANDING";
   document.exitPointerLock?.();
+}
+
+function clearSoloBots() {
+  for (const bot of soloBots) {
+    characterMeshes.delete(bot.remote.mesh);
+    scene.remove(bot.remote.mesh);
+  }
 }
 
 function handleMatchEnd(result) {
@@ -1930,6 +2126,7 @@ function animate() {
     updateRemotePlayers(delta);
     if (player && matchReady) updateCamera(delta);
   }
+  updatePhotoBillboards();
   renderer.render(scene, camera);
 }
 
@@ -1938,8 +2135,14 @@ function resetGame(style = 0, weaponId = profile?.weaponId) {
   transportPlane = null;
   dropParachute = null;
   dropSequence = null;
-  if (player) scene.remove(player.mesh);
-  remotePlayers.forEach((remote) => scene.remove(remote.mesh));
+  if (player) {
+    characterMeshes.delete(player.mesh);
+    scene.remove(player.mesh);
+  }
+  remotePlayers.forEach((remote) => {
+    characterMeshes.delete(remote.mesh);
+    scene.remove(remote.mesh);
+  });
   remotePlayers.clear();
   bullets.forEach((bullet) => scene.remove(bullet.mesh));
   effects.forEach((effect) => scene.remove(effect.mesh));
@@ -2036,6 +2239,7 @@ player.mesh.visible = false;
 renderSquad(null);
 camera.position.set(0, 4, 14);
 camera.lookAt(0, 1, 0);
+const photoAssetsPromise = loadPhotoAssets();
 
 document.querySelector("#start-button").addEventListener("click", queueForMatch);
 document.querySelector("#cancel-queue").addEventListener("click", () => socket.emit("queue:leave"));
@@ -2404,7 +2608,14 @@ refreshOnlineCount();
 refreshLeaderboard();
 setInterval(refreshOnlineCount, 15000);
 animate();
-window.dispatchEvent(new Event("warfront:ready"));
+photoAssetsPromise
+  .then((errors) => {
+    for (const error of errors) console.error("WARFRONT could not prepare an image asset.", error);
+    updatePhotoBillboards();
+    renderer.render(scene, camera);
+  })
+  .catch((error) => console.error("WARFRONT image assets failed to initialize.", error))
+  .finally(() => window.dispatchEvent(new Event("warfront:ready")));
 
 function selectMode(mode) {
   if (matchReady || !document.querySelector("#cancel-queue").classList.contains("hidden")) return;

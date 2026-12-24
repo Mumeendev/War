@@ -1,0 +1,7 @@
+services:
+  - type: web
+    name: warfront
+    runtime: node
+    buildCommand: npm ci
+    startCommand: npm start
+    healthCheckPath: /api/status

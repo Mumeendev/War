@@ -11,6 +11,20 @@ WARFRONT is a browser-based 3D action prototype built with HTML, CSS, JavaScript
 
 For multiplayer, all players must connect to the same server address. To host outside your computer, deploy the project on a reachable Node.js host and configure its network/firewall to allow the server port.
 
+## Deploy on Render
+
+The server entry point is `server.js`; there is no `app.js`. In Render, create a **Web Service** for this project and use:
+
+| Setting | Value |
+| --- | --- |
+| Root Directory | Leave blank when `package.json` is at the repository root |
+| Runtime | Node |
+| Build Command | `npm ci` |
+| Start Command | `npm start` |
+| Health Check Path | `/api/status` |
+
+Do not enter `node app.js` or set `PORT` manually. The included `render.yaml` defines these settings for a Render Blueprint. Render's default filesystem is temporary; configure a persistent disk and set `WARFRONT_DATA_DIR` to its mount path if player accounts must survive redeploys or restarts.
+
 ## Accounts and progress
 
 Create an account with a unique 3–18 character username, an in-game callsign, and a password of at least 8 characters. Sign in with the username and password; use **SIGN OUT** to revoke the current session. Passwords are stored as salted scrypt hashes. Account data and progress are stored in `data/profiles.json`, which is excluded from Git.
@@ -69,6 +83,6 @@ Phone microphone access requires HTTPS (or localhost during development) and the
 
 ## Assets
 
-The standing operator image in `img/` is used in the lobby. The weapon gallery in `img/image.png` supplies the armory preview and weapon selector artwork. The vehicle gallery in `iut/` supplies the garage preview. Operators, weapons, and vehicles also have distinct in-game 3D models.
+The standing operator image in `img/` is used for in-game operators, with the selected gun layered into the character image. The weapon gallery in `img/image.png` supplies the armory preview and weapon selector artwork. The 20 photos in the `iut/` vehicle gallery are cropped into in-game vehicle images and matched to the vehicle skins.
 
 Three.js and the selected fonts load from public CDNs, so the first page load requires an internet connection. The offline cache is an app-shell convenience, not an offline game server.
