@@ -1,0 +1,19 @@
+{
+  "name": "WARFRONT",
+  "short_name": "Warfront",
+  "description": "Solo missions and ranked squad operations.",
+  "start_url": "/",
+  "scope": "/",
+  "display": "standalone",
+  "orientation": "any",
+  "background_color": "#111914",
+  "theme_color": "#111914",
+  "icons": [
+    {
+      "src": "/app-icon.svg",
+      "sizes": "any",
+      "type": "image/svg+xml",
+      "purpose": "any maskable"
+    }
+  ]
+}

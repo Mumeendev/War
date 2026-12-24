@@ -1,0 +1,234 @@
+<!doctype html>
+<html lang="en">
+  <head>
+    <meta charset="UTF-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+    <meta name="theme-color" content="#111914" />
+    <meta name="mobile-web-app-capable" content="yes" />
+    <meta name="apple-mobile-web-app-capable" content="yes" />
+    <meta name="apple-mobile-web-app-status-bar-style" content="black-translucent" />
+    <title>WARFRONT — Last One Standing</title>
+    <link rel="preconnect" href="https://fonts.googleapis.com" />
+    <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
+    <link
+      href="https://fonts.googleapis.com/css2?family=Barlow+Condensed:wght@400;500;600;700;800;900&family=DM+Mono:wght@400;500&display=swap"
+      rel="stylesheet"
+    />
+    <link rel="stylesheet" href="style.css" />
+    <link rel="manifest" href="/manifest.webmanifest" />
+    <link rel="icon" href="/app-icon.svg" type="image/svg+xml" />
+    <link rel="apple-touch-icon" href="/app-icon.svg" />
+    <script type="importmap">
+      {
+        "imports": {
+          "three": "https://cdn.jsdelivr.net/npm/three@0.165.0/build/three.module.js"
+        }
+      }
+    </script>
+    <script src="/app-config.js"></script>
+    <script>
+      const warfrontServer = window.WARFRONT_SERVER_URL || window.location.origin;
+      const socketClient = document.createElement("script");
+      socketClient.src = new URL("/socket.io/socket.io.js", warfrontServer).href;
+      socketClient.onload = () => {
+        const startGameModule = () => import("./game.js").catch((error) => console.error("WARFRONT could not start.", error));
+        if (document.readyState === "loading") {
+          document.addEventListener("DOMContentLoaded", startGameModule, { once: true });
+        } else {
+          startGameModule();
+        }
+      };
+      socketClient.onerror = () => console.error("Could not load the WARFRONT network client.");
+      document.head.append(socketClient);
+    </script>
+  </head>
+  <body>
+    <main id="game">
+      <canvas id="world" aria-label="Warfront 3D battlefield"></canvas>
+
+      <div class="vignette" aria-hidden="true"></div>
+      <div class="grain" aria-hidden="true"></div>
+      <div id="splash-screen" class="splash-screen" aria-label="Created by Apata Abdulmumeen">
+        <div class="splash-mark">W<span>/</span>F</div>
+        <strong>WARFRONT</strong>
+        <span>CREATED BY APATA ABDULMUMEEN</span>
+      </div>
+
+      <section class="topbar hud" aria-label="Match information">
+        <a class="brand" href="#" aria-label="Warfront home">
+          <span class="brand-mark">W<span>/</span>F</span>
+          <span class="brand-name">WAR<span>FRONT</span></span>
+        </a>
+        <div class="match-status">
+          <span class="live-dot"></span>
+          <span id="match-label">WARFRONT // ONLINE OPERATIONS</span>
+          <span class="status-divider"></span>
+          <span class="mono" id="match-time">00:00</span>
+        </div>
+        <div class="top-right">
+          <div class="alive-count"><span class="mini-icon">◈</span><span id="alive">0</span><small>ALIVE</small></div>
+          <button id="squad-voice-hud" class="icon-button voice-button" type="button" aria-label="Enable squad voice" title="Squad voice">MIC</button>
+          <button id="sound-toggle" class="icon-button" type="button" aria-label="Toggle sound">♫</button>
+          <button id="pause-button" class="icon-button pause-button" type="button" aria-label="Pause game">Ⅱ</button>
+        </div>
+      </section>
+
+      <div class="compass hud" aria-label="Compass">
+        <span class="compass-side">W</span><span class="compass-tick"></span>
+        <span class="compass-degree" id="heading">N</span><span class="compass-tick"></span>
+        <span class="compass-side">E</span>
+      </div>
+
+      <div class="objective hud">
+        <span class="objective-icon">⌖</span>
+        <div><strong>ELIMINATE HOSTILES</strong><small>BE THE LAST ONE STANDING</small></div>
+      </div>
+
+      <div class="kill-feed hud" id="kill-feed" aria-live="polite"></div>
+
+      <div class="crosshair hud" id="crosshair" aria-hidden="true">
+        <i></i><i></i><i></i><i></i><b></b>
+      </div>
+
+      <section class="bottom-hud hud" aria-label="Player status">
+        <div class="player-card">
+          <div class="player-avatar"><img id="player-avatar-image" src="img/Screenshot%202026-12-24%20143649.png" alt="" /><span>W</span><i></i></div>
+          <div class="player-info"><strong>ROOKIE <span>01</span></strong><small>FIELD OPERATIVE</small></div>
+          <div class="player-stats"><span class="stat-kills" id="kills">0</span><small>KILLS</small></div>
+        </div>
+        <div class="vitals">
+          <div class="vital-row armor-row"><span class="vital-icon">⬡</span><div class="vital-track"><i id="armor-bar"></i></div><span class="vital-value" id="armor-value">100</span></div>
+          <div class="vital-row health-row"><span class="vital-icon">+</span><div class="vital-track"><i id="health-bar"></i></div><span class="vital-value" id="health-value">100</span></div>
+        </div>
+        <div class="weapon-card">
+          <div class="weapon-copy"><small>ASSAULT RIFLE</small><strong>VANGUARD <span>5.56</span></strong><div class="weapon-mode"><i></i> AUTO <b>•</b> 30M</div></div>
+          <div class="ammo"><strong id="ammo">30</strong><span>/ <i id="reserve-ammo">120</i></span><small>RIFLE AMMO</small></div>
+        </div>
+      </section>
+
+      <div class="hit-marker hud" id="hit-marker" aria-hidden="true">×</div>
+      <div class="damage-flash" id="damage-flash" aria-hidden="true"></div>
+
+      <section id="start-screen" class="lobby-screen">
+        <div class="lobby-header">
+          <a class="brand lobby-brand" href="#" aria-label="Warfront home"><span class="brand-mark">W<span>/</span>F</span><span class="brand-name">WAR<span>FRONT</span></span></a>
+          <div class="eyebrow lobby-operation"><span></span> LIVE OPERATIONS // SECTOR 07</div>
+          <div class="online-status"><i></i><span id="online-count">CONNECTING TO WARFRONT</span></div>
+          <div id="account-tools" class="account-tools hidden"><span id="account-name"></span><button id="logout-button" type="button">SIGN OUT</button></div>
+        </div>
+        <div class="lobby-grid">
+          <div class="lobby-main">
+            <div class="operator-hero">
+              <div class="operator-image-wrap">
+                <img class="operator-image" src="img/Screenshot%202026-12-24%20143649.png" alt="Warfront operator in field armor" />
+                <div class="operator-image-tag">FIELD OPERATIVE // 01</div>
+              </div>
+              <div class="operator-copy">
+                <div class="eyebrow"><span></span> SOLO OPERATIONS // RANKED PvP</div>
+                <h1>ENTER THE<br /><em>WARZONE.</em></h1>
+                <p>Train alone against hostile bots or squad up for ranked online operations.</p>
+                <div class="mode-picker" role="group" aria-label="Choose game mode">
+                  <button id="mode-normal" class="mode-choice selected" type="button"><strong>NORMAL</strong><small>SOLO · MISSIONS VS BOTS</small></button>
+                  <button id="mode-ranked" class="mode-choice" type="button"><strong>RANKED</strong><small>COMPETE · EARN RANK POINTS</small></button>
+                </div>
+                <div class="name-field">
+                  <label for="callsign">YOUR CALLSIGN</label>
+                  <div><input id="callsign" maxlength="18" autocomplete="nickname" placeholder="Choose an operator name" /><button id="save-name" type="button">SAVE</button></div>
+                </div>
+                <div class="loadout-pickers">
+                  <label>PRIMARY WEAPON<select id="weapon-select" aria-label="Choose weapon"><option value="kalashnikov">KALASHNIKOV VARIANT</option></select></label>
+                  <label>VEHICLE SKIN<select id="vehicle-select" aria-label="Choose vehicle skin"><option value="0">APACHE</option></select></label>
+                </div>
+                <div class="solo-mission-picker"><label for="solo-mission">SOLO MISSION</label><select id="solo-mission"><option value="bot-clear">BOT CLEAR · ELIMINATE 8 HOSTILES</option></select></div>
+                <button id="start-button" class="primary-button" type="button"><span>FIND A MATCH</span><b>→</b></button>
+                <button id="cancel-queue" class="text-button hidden" type="button">CANCEL SEARCH</button>
+                <div class="controls-hint"><span>W A S D</span> MOVE <i></i> <span>MOUSE</span> AIM <i></i> <span>LMB</span> FIRE <i></i> <span>R</span> RELOAD <i></i> <span>E</span> VEHICLE</div>
+              </div>
+            </div>
+            <div class="lobby-lower">
+              <section class="lobby-panel squad-panel">
+                <div class="panel-heading"><div><small>TEAM UP</small><h2>YOUR SQUAD</h2></div><span class="panel-mark">04 / 04</span></div>
+                <div id="squad-members" class="squad-members"><div class="empty-squad"><span>＋</span><p>No squad yet.<br />Create one or join with a code.</p></div></div>
+                <div class="squad-actions"><button id="create-squad" class="secondary-button" type="button">CREATE SQUAD</button><div class="join-code"><input id="squad-code" maxlength="5" placeholder="SQUAD CODE" aria-label="Squad code" /><button id="join-squad" type="button">JOIN</button></div><button id="leave-squad" class="secondary-button hidden" type="button">LEAVE</button></div>
+                <div class="squad-chat"><div id="squad-messages" class="squad-messages"><span class="chat-placeholder">Squad comms will appear here.</span></div><form id="chat-form"><input id="chat-input" maxlength="120" placeholder="Send a squad message..." aria-label="Squad message" /><button type="submit" aria-label="Send message">↑</button></form></div>
+                <div class="squad-voice-row"><button id="squad-voice-lobby" class="secondary-button" type="button">ENABLE SQUAD VOICE</button><span id="squad-voice-status">MIC OFF</span></div>
+              </section>
+              <section class="lobby-panel missions-panel">
+                <div class="panel-heading"><div><small>FIELD ORDERS</small><h2>MISSIONS</h2></div><span class="panel-mark">OPERATIONS</span></div>
+                <div id="mission-list" class="mission-list"><div class="mission-loading">Loading your mission board...</div></div>
+              </section>
+            </div>
+          </div>
+          <aside class="lobby-side">
+            <section class="rank-card">
+              <div class="rank-top"><span>YOUR RANK</span><span id="rank-games">0 MATCHES</span></div>
+              <div class="rank-emblem"><span id="rank-initial">R</span></div>
+              <h2 id="rank-name">ROOKIE</h2>
+              <div class="rank-progress"><div><span>RANK PROGRESS</span><strong id="rank-xp">0 / 100 XP</strong></div><i><b id="rank-progress-bar"></b></i></div>
+              <div class="rank-record"><div><strong id="rank-wins">0</strong><small>WINS</small></div><div><strong id="rank-kills">0</strong><small>ELIMS</small></div><div><strong id="rank-total-xp">0</strong><small>TOTAL XP</small></div></div>
+            </section>
+            <section class="lobby-panel leaderboard-panel">
+              <div class="panel-heading"><div><small>THE BEST IN THE ZONE</small><h2>LEADERBOARD</h2></div><span class="panel-mark">GLOBAL</span></div>
+              <div id="leaderboard-list" class="leaderboard-list"><div class="mission-loading">Connecting...</div></div>
+            </section>
+            <section class="armory-card">
+              <div><small>FIELD ARMORY</small><strong>VANGUARD<br />ASSAULT RIFLE</strong><span>5.56 × 45 MM // AUTO</span></div>
+              <div id="weapon-preview" class="asset-preview weapon-preview" aria-hidden="true"></div>
+            </section>
+            <section class="armory-card vehicle-card">
+              <div><small>FIELD GARAGE</small><strong id="vehicle-title">APACHE<br />RECON VEHICLE</strong><span>20 OPERATOR VEHICLE SKINS</span></div>
+              <div id="vehicle-preview" class="asset-preview vehicle-preview" aria-hidden="true"></div>
+            </section>
+          </aside>
+        </div>
+        <div class="lobby-foot"><span>WARFRONT // NETWORK BUILD</span><span>ACCOUNT PROFILE · YOUR PROGRESS SAVES ON THIS SERVER</span></div>
+      </section>
+
+      <section id="account-screen" class="account-screen" aria-label="Account access">
+        <form id="account-form" class="account-card">
+          <div class="eyebrow"><span></span> OPERATOR ACCESS</div>
+          <h2 id="account-heading">SIGN IN</h2>
+          <p id="account-description">Sign in to deploy and save your operator progress.</p>
+          <div class="auth-field"><label for="account-username">USERNAME</label><input id="account-username" name="username" minlength="3" maxlength="18" pattern="[A-Za-z0-9_.-]{3,18}" autocomplete="username" required /></div>
+          <div id="signup-callsign-field" class="auth-field hidden"><label for="account-callsign">IN-GAME CALLSIGN</label><input id="account-callsign" name="callsign" maxlength="18" autocomplete="nickname" /></div>
+          <div class="auth-field"><label for="account-password">PASSWORD</label><input id="account-password" name="password" type="password" minlength="8" maxlength="128" autocomplete="current-password" required /></div>
+          <p id="auth-message" class="auth-message" aria-live="polite"></p>
+          <button id="account-submit" class="primary-button" type="submit"><span>SIGN IN</span><b>→</b></button>
+          <button id="account-switch" class="text-button" type="button">NEED AN ACCOUNT? SIGN UP</button>
+        </form>
+      </section>
+
+      <div id="mobile-controls" class="mobile-controls hidden" aria-label="Touch controls">
+        <div id="move-stick" class="move-stick"><i></i></div>
+        <div class="touch-actions"><button id="vehicle-button" type="button">ENTER<br />VEHICLE</button><button id="reload-button" type="button">RELOAD</button><button id="fire-button" type="button">FIRE</button></div>
+      </div>
+      <div id="drop-banner" class="drop-banner hidden" aria-live="polite">
+        <strong id="drop-title">TRANSPORT INBOUND</strong>
+        <span id="drop-copy">PREPARE TO DEPLOY</span>
+        <button id="drop-skip" type="button">SKIP DROP</button>
+      </div>
+
+      <section id="pause-screen" class="screen hidden">
+        <div class="modal">
+          <div class="eyebrow"><span></span> FIELD STATUS</div>
+          <h2>MISSION<br /><em>PAUSED</em></h2>
+          <p>Catch your breath, operator.</p>
+          <button id="resume-button" class="primary-button" type="button"><span>RESUME MISSION</span><b>→</b></button>
+          <button id="restart-button" class="text-button" type="button">LEAVE MATCH</button>
+        </div>
+      </section>
+
+      <section id="result-screen" class="screen hidden">
+        <div class="modal">
+          <div class="eyebrow"><span></span> OPERATION: DUSTFALL</div>
+          <h2 id="result-title">MISSION<br /><em>COMPLETE</em></h2>
+          <p id="result-copy">The zone is yours. For now.</p>
+          <div class="result-stats"><div><strong id="result-kills">0</strong><small>ELIMINATIONS</small></div><div><strong id="result-duration">00:00</strong><small>SURVIVAL TIME</small></div></div>
+          <button id="play-again-button" class="primary-button" type="button"><span>DEPLOY AGAIN</span><b>→</b></button>
+        </div>
+      </section>
+
+      <div class="toast" id="toast" role="status"></div>
+    </main>
+  </body>
+</html>
