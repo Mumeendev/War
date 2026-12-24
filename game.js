@@ -23,7 +23,6 @@ const keys = new Set();
 const colliders = [];
 const remotePlayers = new Map();
 const vehicleModels = new Map();
-const characterMeshes = new Set();
 const vehiclePhotos = new Map();
 const bullets = [];
 const effects = [];
@@ -59,7 +58,6 @@ let onlineTimer = 0;
 let audioContext;
 let cameraYaw = 0;
 let cameraPitch = 0.18;
-let operatorPhoto = null;
 let profile = null;
 let weaponInfo = null;
 let authMode = "login";
@@ -475,7 +473,7 @@ function loadImage(url) {
   });
 }
 
-function cutoutImage(image, column, row, columns, rows) {
+function cropGalleryCell(image, column, row, columns, rows) {
   const left = Math.floor((column * image.naturalWidth) / columns);
   const top = Math.floor((row * image.naturalHeight) / rows);
   const right = Math.floor(((column + 1) * image.naturalWidth) / columns);
@@ -486,99 +484,19 @@ function cutoutImage(image, column, row, columns, rows) {
   output.width = width;
   output.height = height;
   const context = output.getContext("2d");
-  if (columns === 1) {
-    const operatorOutline = [
-      [84, 11], [98, 3], [112, 7], [126, 16], [133, 31], [129, 47],
-      [144, 59], [158, 74], [168, 95], [174, 116], [168, 137], [164, 151],
-      [174, 169], [172, 187], [163, 202], [171, 220], [165, 241], [161, 260],
-      [154, 276], [144, 289], [149, 315], [163, 340], [179, 365], [174, 372],
-      [147, 372], [138, 360], [127, 336], [118, 311], [108, 291], [98, 318],
-      [89, 344], [77, 367], [67, 372], [39, 372], [29, 368], [32, 357],
-      [45, 337], [49, 315], [49, 289], [54, 270], [46, 251], [37, 233],
-      [31, 215], [38, 199], [29, 182], [31, 161], [39, 145], [35, 127],
-      [40, 110], [48, 90], [57, 75], [68, 63], [81, 54], [77, 39], [78, 24],
-    ];
-    context.save();
-    context.beginPath();
-    operatorOutline.forEach(([x, y], index) => {
-      const px = (x / 200) * width;
-      const py = (y / 373) * height;
-      if (index === 0) context.moveTo(px, py);
-      else context.lineTo(px, py);
-    });
-    context.closePath();
-    context.clip();
-    context.drawImage(image, left, top, width, height, 0, 0, width, height);
-    context.restore();
-  } else {
-    context.drawImage(image, left, top, width, height, 0, 0, width, height);
-  }
+  context.drawImage(image, left, top, width, height, 0, 0, width, height);
   const texture = new THREE.CanvasTexture(output);
   texture.colorSpace = THREE.SRGBColorSpace;
   texture.needsUpdate = true;
-  return { texture, aspect: output.width / output.height, transparent: columns === 1 };
+  return { texture, aspect: output.width / output.height };
 }
 
-function applyOperatorPhoto(mesh) {
-  if (!operatorPhoto || mesh.userData.operatorCard) return;
-  for (const part of mesh.userData.proceduralParts || []) {
-    mesh.remove(part);
-    part.traverse((child) => {
-      child.geometry?.dispose();
-      if (Array.isArray(child.material)) child.material.forEach((material) => material.dispose());
-      else child.material?.dispose();
-    });
-  }
-  mesh.userData.proceduralParts = [];
-  const card = new THREE.Group();
-  const shadow = new THREE.Mesh(
-    new THREE.CircleGeometry(0.52, 20),
-    new THREE.MeshBasicMaterial({ color: 0x111610, transparent: true, opacity: 0.3, depthWrite: false }),
-  );
-  shadow.rotation.x = -Math.PI / 2;
-  shadow.position.y = 0.025;
-  shadow.scale.set(0.72, 1.25, 1);
-  card.add(shadow);
-  const portrait = new THREE.Mesh(
-    new THREE.PlaneGeometry(2.65 * operatorPhoto.aspect, 2.65),
-    new THREE.MeshBasicMaterial({
-      map: operatorPhoto.texture,
-      transparent: true,
-      alphaTest: 0.04,
-      side: THREE.DoubleSide,
-      depthWrite: false,
-    }),
-  );
-  portrait.position.y = 1.34;
-  portrait.renderOrder = 2;
-  card.add(portrait);
-
-  const rifle = mesh.userData.rifleVisual;
-  if (rifle) {
-    mesh.remove(rifle);
-    rifle.position.set(-0.8, 1.35, 0.18);
-    rifle.rotation.y = Math.PI / 2;
-    rifle.scale.setScalar(0.82);
-    rifle.traverse((part) => { part.renderOrder = 3; });
-    card.add(rifle);
-  }
-  mesh.add(card);
-  mesh.userData.operatorCard = card;
-}
-
-async function loadPhotoAssets() {
+async function loadVehiclePhotos() {
   const errors = [];
-  try {
-    const image = await loadImage("/img/Screenshot%202026-12-24%20143649.png");
-    operatorPhoto = cutoutImage(image, 0, 0, 1, 1);
-    for (const character of characterMeshes) applyOperatorPhoto(character);
-  } catch (error) {
-    errors.push(error);
-  }
   try {
     const image = await loadImage("/iut/Screenshot%202026-12-24%20145606.png");
     for (let index = 0; index < 20; index += 1) {
-      vehiclePhotos.set(index, cutoutImage(image, index % 5, Math.floor(index / 5), 5, 4));
+      vehiclePhotos.set(index, cropGalleryCell(image, index % 5, Math.floor(index / 5), 5, 4));
     }
     for (const vehicle of vehicleModels.values()) applyVehiclePhoto(vehicle);
   } catch (error) {
@@ -587,63 +505,105 @@ async function loadPhotoAssets() {
   return errors;
 }
 
+function segmentBetween(parent, start, end, radius, material) {
+  const from = new THREE.Vector3(...start);
+  const to = new THREE.Vector3(...end);
+  const direction = to.clone().sub(from);
+  const length = direction.length();
+  const segment = new THREE.Mesh(
+    new THREE.CapsuleGeometry(radius, Math.max(0.01, length - radius * 2), 4, 10),
+    material,
+  );
+  segment.position.copy(from).add(to).multiplyScalar(0.5);
+  segment.quaternion.setFromUnitVectors(up, direction.normalize());
+  segment.castShadow = true;
+  segment.receiveShadow = true;
+  parent.add(segment);
+  return segment;
+}
+
 function createCharacter(style = 0, weaponId = "kalashnikov") {
   const group = new THREE.Group();
   const look = operatorLooks[style % operatorLooks.length];
-  const bodyMat = mat(look.cloth);
-  const darkMat = mat(look.armor);
-  const skinMat = mat(look.skin);
-  const accentMat = mat(look.accent, 0.56, 0.18);
+  const cloth = mat(look.cloth, 0.76);
+  const armor = mat(look.armor, 0.42, 0.34);
+  const skin = mat(look.skin, 0.82);
+  const trim = mat(look.accent, 0.4, 0.24);
+  const hair = mat(0x1684c4, 0.58);
+  const boots = mat(0x171d22, 0.72, 0.08);
+  const makeEllipsoid = (position, scale, material, segments = 12) => {
+    const mesh = new THREE.Mesh(new THREE.SphereGeometry(1, segments, 10), material);
+    mesh.position.set(...position);
+    mesh.scale.set(...scale);
+    mesh.castShadow = true;
+    mesh.receiveShadow = true;
+    group.add(mesh);
+    return mesh;
+  };
 
-  const torso = new THREE.Mesh(new THREE.CapsuleGeometry(0.43, 0.57, 4, 8), bodyMat);
-  torso.position.y = 1.23;
-  torso.castShadow = true;
-  group.add(torso);
-  const vest = box(group, [0.72, 0.54, 0.46], [0, 1.3, 0.12], darkMat);
-  vest.rotation.x = -0.07;
-  box(group, [0.49, 0.23, 0.055], [0, 1.32, 0.366], accentMat, false);
-  box(group, [0.76, 0.65, 0.2], [0, 1.26, -0.32], darkMat);
+  cylinder(group, 0.28, 0.39, 0.76, [0, 1.36, 0], cloth, 10);
+  cylinder(group, 0.38, 0.48, 0.74, [0, 0.79, -0.12], armor, 10);
+  box(group, [0.66, 0.58, 0.34], [0, 1.39, 0.08], armor);
+  box(group, [0.48, 0.35, 0.08], [0, 1.48, 0.27], trim, false);
+  box(group, [0.58, 0.13, 0.38], [0, 1.01, 0.04], boots);
+  box(group, [0.12, 0.15, 0.06], [0, 1.01, 0.25], trim, false);
+  box(group, [0.17, 0.2, 0.08], [-0.22, 1.2, 0.28], armor);
+  box(group, [0.17, 0.2, 0.08], [0.22, 1.2, 0.28], armor);
+  box(group, [0.12, 0.28, 0.12], [-0.39, 1.34, 0.08], armor);
+  box(group, [0.12, 0.28, 0.12], [0.39, 1.34, 0.08], armor);
+
+  const cape = new THREE.Mesh(new THREE.ConeGeometry(0.48, 0.98, 8), cloth);
+  cape.position.set(0, 0.79, -0.29);
+  cape.rotation.x = -0.08;
+  cape.castShadow = true;
+  group.add(cape);
+  box(group, [0.4, 0.52, 0.24], [0, 1.37, -0.28], armor);
+
+  cylinder(group, 0.12, 0.13, 0.19, [0, 1.82, 0.03], skin, 10);
+  makeEllipsoid([0, 2.1, 0.03], [0.235, 0.31, 0.22], skin, 16);
+  makeEllipsoid([-0.228, 2.1, 0.02], [0.055, 0.085, 0.07], skin);
+  makeEllipsoid([0.228, 2.1, 0.02], [0.055, 0.085, 0.07], skin);
+  const hairCap = new THREE.Mesh(
+    new THREE.SphereGeometry(0.255, 14, 10, 0, Math.PI * 2, 0, Math.PI * 0.62),
+    hair,
+  );
+  hairCap.position.set(0, 2.19, -0.005);
+  hairCap.castShadow = true;
+  group.add(hairCap);
+  for (const [x, y, z, angle] of [
+    [-0.16, 2.31, 0.01, -0.32],
+    [-0.06, 2.37, 0.01, -0.12],
+    [0.05, 2.38, 0, 0.1],
+    [0.16, 2.32, -0.01, 0.3],
+  ]) {
+    const lock = new THREE.Mesh(new THREE.ConeGeometry(0.075, 0.19, 5), hair);
+    lock.position.set(x, y, z);
+    lock.rotation.z = angle;
+    group.add(lock);
+  }
   for (const side of [-1, 1]) {
-    const plate = box(group, [0.25, 0.29, 0.42], [side * 0.4, 1.38, 0.02], darkMat);
-    plate.rotation.z = side * 0.08;
+    makeEllipsoid([side * 0.09, 2.15, 0.225], [0.035, 0.026, 0.02], boots, 8);
+    makeEllipsoid([side * 0.09, 2.155, 0.242], [0.012, 0.016, 0.01], trim, 8);
+    box(group, [0.09, 0.025, 0.025], [side * 0.09, 2.2, 0.224], hair, false);
   }
-  const head = new THREE.Mesh(new THREE.SphereGeometry(0.29, 12, 10), skinMat);
-  head.position.set(0, 1.98, 0.02);
-  head.castShadow = true;
-  group.add(head);
-  if (style % 3 === 0) {
-    const helmet = new THREE.Mesh(new THREE.SphereGeometry(0.34, 12, 8, 0, Math.PI * 2, 0, Math.PI * 0.59), darkMat);
-    helmet.position.set(0, 2.04, 0.03);
-    helmet.castShadow = true;
-    group.add(helmet);
-    box(group, [0.48, 0.075, 0.16], [0, 2.04, 0.28], accentMat, false);
-  } else {
-    const hair = new THREE.Mesh(new THREE.SphereGeometry(0.31, 11, 8, 0, Math.PI * 2, 0, Math.PI * 0.61), accentMat);
-    hair.position.set(0, 2.08, -0.025);
-    hair.castShadow = true;
-    group.add(hair);
-    box(group, [0.47, 0.08, 0.19], [0, 2.04, 0.28], darkMat, false);
-  }
-  if (style % 2 === 1) {
-    box(group, [0.42, 0.15, 0.18], [0, 1.84, 0.25], darkMat, false);
-  }
+  makeEllipsoid([0, 2.045, 0.241], [0.035, 0.055, 0.035], skin, 8);
+  box(group, [0.08, 0.018, 0.018], [0, 1.99, 0.238], boots, false);
+
   for (const side of [-1, 1]) {
-    const leg = new THREE.Mesh(new THREE.CapsuleGeometry(0.15, 0.49, 3, 6), darkMat);
-    leg.position.set(side * 0.21, 0.47, 0);
-    leg.castShadow = true;
-    group.add(leg);
-    const arm = new THREE.Mesh(new THREE.CapsuleGeometry(0.12, 0.42, 3, 6), bodyMat);
-    arm.position.set(side * 0.48, 1.24, 0.15);
-    arm.rotation.z = side * -0.22;
-    arm.castShadow = true;
-    group.add(arm);
-    box(group, [0.3, 0.24, 0.36], [side * 0.47, 1.42, 0.14], accentMat, false);
+    const shoulder = makeEllipsoid([side * 0.39, 1.58, 0.04], [0.24, 0.2, 0.25], armor);
+    shoulder.rotation.z = side * -0.15;
+    segmentBetween(group, [side * 0.43, 1.54, 0.1], [side * 0.48, 1.3, 0.35], 0.12, cloth);
+    segmentBetween(group, [side * 0.48, 1.3, 0.35], [side * 0.24, 1.2, 0.62], 0.105, armor);
+    makeEllipsoid([side * 0.24, 1.18, 0.62], [0.09, 0.1, 0.09], skin);
+    makeEllipsoid([side * 0.2, 0.55, 0.03], [0.17, 0.31, 0.18], armor);
+    segmentBetween(group, [side * 0.2, 0.55, 0.03], [side * 0.21, 0.16, 0.05], 0.105, cloth);
+    box(group, [0.27, 0.16, 0.4], [side * 0.21, 0.09, 0.12], boots);
+    box(group, [0.32, 0.12, 0.25], [side * 0.2, 0.58, 0.16], armor);
   }
+
   const rifle = createRifle(group, style, weaponId);
-  group.userData.rifleVisual = rifle;
-  group.userData.proceduralParts = group.children.filter((part) => part !== rifle);
-  characterMeshes.add(group);
-  applyOperatorPhoto(group);
+  rifle.position.set(0, 1.34, 0.47);
+  rifle.scale.setScalar(0.92);
   return group;
 }
 
@@ -1296,12 +1256,7 @@ function updateRemotePlayers(delta) {
   }
 }
 
-function updatePhotoBillboards() {
-  for (const mesh of characterMeshes) {
-    if (mesh.userData.operatorCard) {
-      mesh.userData.operatorCard.rotation.y = cameraYaw - mesh.rotation.y;
-    }
-  }
+function updateVehicleBillboards() {
   for (const vehicle of vehicleModels.values()) {
     if (vehicle.photoBillboard) {
       vehicle.photoBillboard.rotation.y = cameraYaw - vehicle.mesh.rotation.y;
@@ -2075,7 +2030,6 @@ function returnToLobby() {
 
 function clearSoloBots() {
   for (const bot of soloBots) {
-    characterMeshes.delete(bot.remote.mesh);
     scene.remove(bot.remote.mesh);
   }
 }
@@ -2126,7 +2080,7 @@ function animate() {
     updateRemotePlayers(delta);
     if (player && matchReady) updateCamera(delta);
   }
-  updatePhotoBillboards();
+  updateVehicleBillboards();
   renderer.render(scene, camera);
 }
 
@@ -2136,11 +2090,9 @@ function resetGame(style = 0, weaponId = profile?.weaponId) {
   dropParachute = null;
   dropSequence = null;
   if (player) {
-    characterMeshes.delete(player.mesh);
     scene.remove(player.mesh);
   }
   remotePlayers.forEach((remote) => {
-    characterMeshes.delete(remote.mesh);
     scene.remove(remote.mesh);
   });
   remotePlayers.clear();
@@ -2239,7 +2191,7 @@ player.mesh.visible = false;
 renderSquad(null);
 camera.position.set(0, 4, 14);
 camera.lookAt(0, 1, 0);
-const photoAssetsPromise = loadPhotoAssets();
+const vehicleAssetsPromise = loadVehiclePhotos();
 
 document.querySelector("#start-button").addEventListener("click", queueForMatch);
 document.querySelector("#cancel-queue").addEventListener("click", () => socket.emit("queue:leave"));
@@ -2608,10 +2560,10 @@ refreshOnlineCount();
 refreshLeaderboard();
 setInterval(refreshOnlineCount, 15000);
 animate();
-photoAssetsPromise
+vehicleAssetsPromise
   .then((errors) => {
     for (const error of errors) console.error("WARFRONT could not prepare an image asset.", error);
-    updatePhotoBillboards();
+    updateVehicleBillboards();
     renderer.render(scene, camera);
   })
   .catch((error) => console.error("WARFRONT image assets failed to initialize.", error))

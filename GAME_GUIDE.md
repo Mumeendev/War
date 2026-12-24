@@ -83,6 +83,6 @@ Phone microphone access requires HTTPS (or localhost during development) and the
 
 ## Assets
 
-The standing operator image in `img/` is used for in-game operators, with the selected gun layered into the character image. The weapon gallery in `img/image.png` supplies the armory preview and weapon selector artwork. The 20 photos in the `iut/` vehicle gallery are cropped into in-game vehicle images and matched to the vehicle skins.
+In-game operators are built from 3D geometry, with blue hair, dark layered armor, and cyan details inspired by the standing operator image in `img/`; selected guns are modeled and held by the 3D characters. The weapon gallery in `img/image.png` supplies the armory preview and weapon selector artwork. The 20 photos in the `iut/` vehicle gallery are cropped into in-game vehicle images and matched to the vehicle skins.
 
 Three.js and the selected fonts load from public CDNs, so the first page load requires an internet connection. The offline cache is an app-shell convenience, not an offline game server.
