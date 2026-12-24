@@ -2390,7 +2390,6 @@ window.addEventListener("resize", handleResize);
 
 setAccountMode("login");
 selectMode("normal");
-window.setTimeout(() => document.querySelector("#splash-screen").classList.add("dismissed"), 2600);
 if (typeof savedProfile.id === "string" && typeof savedProfile.token === "string") {
   socket.connect();
 } else {
@@ -2405,6 +2404,7 @@ refreshOnlineCount();
 refreshLeaderboard();
 setInterval(refreshOnlineCount, 15000);
 animate();
+window.dispatchEvent(new Event("warfront:ready"));
 
 function selectMode(mode) {
   if (matchReady || !document.querySelector("#cancel-queue").classList.contains("hidden")) return;

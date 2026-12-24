@@ -28,17 +28,41 @@
     <script src="/app-config.js"></script>
     <script>
       const warfrontServer = window.WARFRONT_SERVER_URL || window.location.origin;
+      const splashStartedAt = performance.now();
+      const updateSplashStatus = (message) => {
+        const update = () => {
+          const status = document.querySelector("#splash-status");
+          if (status) status.textContent = message;
+        };
+        if (document.readyState === "loading") {
+          document.addEventListener("DOMContentLoaded", update, { once: true });
+        } else {
+          update();
+        }
+      };
+      window.addEventListener("warfront:ready", () => {
+        const remaining = Math.max(0, 1800 - (performance.now() - splashStartedAt));
+        window.setTimeout(() => {
+          document.querySelector("#splash-screen")?.classList.add("dismissed");
+        }, remaining);
+      }, { once: true });
       const socketClient = document.createElement("script");
       socketClient.src = new URL("/socket.io/socket.io.js", warfrontServer).href;
       socketClient.onload = () => {
-        const startGameModule = () => import("./game.js").catch((error) => console.error("WARFRONT could not start.", error));
+        const startGameModule = () => import("./game.js").catch((error) => {
+          console.error("WARFRONT could not start.", error);
+          updateSplashStatus("GAME FAILED TO LOAD · CHECK CONNECTION AND RELOAD");
+        });
         if (document.readyState === "loading") {
           document.addEventListener("DOMContentLoaded", startGameModule, { once: true });
         } else {
           startGameModule();
         }
       };
-      socketClient.onerror = () => console.error("Could not load the WARFRONT network client.");
+      socketClient.onerror = () => {
+        console.error("Could not load the WARFRONT network client.");
+        updateSplashStatus("NETWORK CLIENT FAILED TO LOAD · CHECK CONNECTION");
+      };
       document.head.append(socketClient);
     </script>
   </head>
@@ -52,6 +76,7 @@
         <div class="splash-mark">W<span>/</span>F</div>
         <strong>WARFRONT</strong>
         <span>CREATED BY APATA ABDULMUMEEN</span>
+        <small id="splash-status" aria-live="polite">INITIALIZING WARFRONT...</small>
       </div>
 
       <section class="topbar hud" aria-label="Match information">

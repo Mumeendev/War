@@ -25,6 +25,7 @@ button { color: inherit; }
 .splash-mark span { color: var(--paper); font-weight: 400; }
 .splash-screen > strong { margin-top: 9px; font-size: 31px; font-weight: 900; letter-spacing: 7px; }
 .splash-screen > span { margin-top: 7px; color: var(--orange); font: 9px var(--mono); letter-spacing: 2px; text-align: center; }
+.splash-screen > small { margin-top: 18px; color: #a7ad9f; font: 9px var(--mono); letter-spacing: 1.5px; text-align: center; }
 .hud { position: absolute; z-index: 3; pointer-events: none; }
 .topbar { top: 0; left: 0; right: 0; height: 76px; display: flex; align-items: center; padding: 0 4.1%; background: linear-gradient(180deg, rgba(11, 15, 13, .82), rgba(11, 15, 13, .18)); }
 .brand { display: flex; align-items: center; gap: 11px; text-decoration: none; color: var(--paper); pointer-events: auto; }
