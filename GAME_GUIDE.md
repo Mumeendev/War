@@ -83,6 +83,8 @@ Phone microphone access requires HTTPS (or localhost during development) and the
 
 ## Assets
 
-In-game operators are built from 3D geometry, with blue hair, dark layered armor, and cyan details inspired by the standing operator image in `img/`; selected guns are modeled and held by the 3D characters. The weapon gallery in `img/image.png` supplies the armory preview and weapon selector artwork. The 20 photos in the `iut/` vehicle gallery are cropped into in-game vehicle images and matched to the vehicle skins.
+In-game operators are built from 3D geometry and each account can select a male or female look; account-specific palettes give operators distinct appearances. Selected guns are modeled and held by the 3D characters. The lobby introduces Cipher, a level-one Code Warrior, and shows the character's HP, MP, attack, defense, speed, and three skills. The weapon gallery in `img/image.png` supplies the armory preview and weapon selector artwork. The 20 photos in the `iut/` vehicle gallery are cropped into in-game vehicle images and matched to the vehicle skins.
+
+The lobby supports account-specific male/female operators and optional generated concept artwork. Set `OPENAI_API_KEY` only in the server environment; never in source or profile data. Generated images are saved under `data/generated-art`. The Image API provides concept references; it does not create an editable 3D mesh. Operators, vehicles, and weapons remain local Three.js game meshes, with the tactical shotgun assembled from named, separable parts for animation.
 
 Three.js and the selected fonts load from public CDNs, so the first page load requires an internet connection. The offline cache is an app-shell convenience, not an offline game server.

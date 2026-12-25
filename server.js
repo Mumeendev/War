@@ -10,14 +10,23 @@ import { Server } from "socket.io";
 const ROOT = path.dirname(fileURLToPath(import.meta.url));
 const DATA_DIR = process.env.WARFRONT_DATA_DIR || path.join(ROOT, "data");
 const PROFILE_FILE = path.join(DATA_DIR, "profiles.json");
+const GENERATED_ART_DIR = path.join(DATA_DIR, "generated-art");
 const scrypt = promisify(crypto.scrypt);
 const PORT = Number(process.env.PORT) || 3000;
+const OPENAI_API_KEY = process.env.OPENAI_API_KEY?.trim();
+const OPENAI_IMAGE_MODEL = process.env.OPENAI_IMAGE_MODEL || "gpt-image-2.6-flare";
 const MAX_PLAYERS = 12;
 const PARTY_LIMIT = 4;
 const OPERATOR_STYLES = 12;
 const MOVE_SPEED = 8.2;
 const ARENA_LIMIT = 88;
 const DAMAGE = 34;
+const GENERATED_ART_TYPES = ["operator", "vehicle", "weapon"];
+const OPERATOR_ART_PROMPTS = {
+  male: "Create an original, rugged male protagonist inspired by a modern coastal crime-game antihero. Late 20s to early 30s, athletic build, sun-kissed skin, short messy brown hair, light stubble, sharp jawline, calm and confident expression. Wearing an unbuttoned tropical linen shirt over a fitted white tank top, faded jeans, and a thin gold chain. Standing on a Miami-inspired Leonida boat dock or waterfront street at golden hour, palm trees, pastel art-deco buildings, and a classic convertible or speedboat nearby. Cinematic open-world game lighting, warm sunset rim light, crisp fabric and skin textures, 16:9 aspect ratio, no text or watermarks.",
+  female: "Create a realistic, confident Latina female open-world crime-game protagonist inspired by Vice City promotional art. Dark wavy shoulder-length hair, sharp eyes, subtle beauty marks on her cheek and near her lower lip, wearing a black leather jacket over a fitted top, red paisley bandana, and gold hoops. Standing in a Miami-inspired coastal street at sunset with palm trees and glowing neon reflections. Bold dark ink outlines, smooth airbrushed shading, warm sunset rim lighting, vibrant pink and purple neon tones, detailed skin and fabric textures, 9:16 vertical framing.",
+};
+const VEHICLE_ART_PROMPT = "Photorealistic modern open-world crime game vehicle design, sleek 1980s-inspired Miami sports coupe in metallic deep teal, clearcoat paint with subtle micro-scratches, realistic brake calipers and alloy wheels, wet asphalt reflections, golden-hour neon magenta and cyan rim lighting, three-quarter front angle, clean studio-grade PBR look, no text, no logos, no brand badges, no watermarks.";
 const RANKS = [
   { name: "ROOKIE", xp: 0 },
   { name: "BRONZE", xp: 100 },
@@ -112,6 +121,13 @@ function loadProfiles() {
       soloMissions: saved.soloMissions || {},
       weaponId: WEAPONS.some((weapon) => weapon.id === saved.weaponId) ? saved.weaponId : "kalashnikov",
       vehicleId: Number.isInteger(saved.vehicleId) ? saved.vehicleId : 0,
+      gender: saved.gender === "female" ? "female" : "male",
+      artwork: Object.fromEntries(GENERATED_ART_TYPES.map((type) => [
+        type,
+        typeof saved.artwork?.[type] === "string" && new RegExp(`^${type}-[a-f0-9-]{36}\\.png$`).test(saved.artwork[type])
+          ? saved.artwork[type]
+          : null,
+      ])),
     };
     profiles.set(profile.id, profile);
   }
@@ -144,6 +160,23 @@ function verifyToken(hash, token) {
   return expected.length === supplied.length && crypto.timingSafeEqual(expected, supplied);
 }
 
+function authenticateHttpRequest(req, res) {
+  const profileId = req.get("x-profile-id");
+  const token = req.get("authorization")?.match(/^Bearer (.+)$/i)?.[1];
+  const profile = validId(profileId) ? profiles.get(profileId) : null;
+  if (!profile || !verifyToken(profile.tokenHash, token)) {
+    res.status(401).json({ error: "Sign in to manage generated artwork." });
+    return null;
+  }
+  return profile;
+}
+
+function generatedArtworkPath(profile, type) {
+  const filename = profile.artwork?.[type];
+  if (!filename || !new RegExp(`^${type}-[a-f0-9-]{36}\\.png$`).test(filename)) return null;
+  return path.join(GENERATED_ART_DIR, profile.id, filename);
+}
+
 function createAccountProfile(username, callsign, passwordSalt, passwordHash) {
   const id = crypto.randomBytes(16).toString("hex");
   return {
@@ -165,6 +198,8 @@ function createAccountProfile(username, callsign, passwordSalt, passwordHash) {
     soloMissions: {},
     weaponId: "kalashnikov",
     vehicleId: 0,
+    gender: "male",
+    artwork: Object.fromEntries(GENERATED_ART_TYPES.map((type) => [type, null])),
   };
 }
 
@@ -185,6 +220,8 @@ function profileView(profile) {
     soloGames: profile.soloGames || 0,
     soloKills: profile.soloKills || 0,
     style: parseInt(profile.id.slice(-2), 16) % OPERATOR_STYLES,
+    gender: profile.gender,
+    artwork: Object.fromEntries(GENERATED_ART_TYPES.map((type) => [type, Boolean(profile.artwork?.[type])])),
     weaponId: profile.weaponId,
     vehicleId: profile.vehicleId,
     weapons: WEAPONS,
@@ -245,6 +282,7 @@ function emitParty(party) {
       online: connectedPlayers.has(id),
       leader: party.owner === id,
       style: profile ? profileView(profile).style : 0,
+      gender: profile?.gender || "male",
     };
   });
   for (const id of party.members) socketFor(id)?.emit("squad:state", { code: party.code, members });
@@ -307,6 +345,7 @@ function publicPlayer(player) {
     vehicleId: player.vehicleId,
     vehicleIndex: player.vehicleIndex,
     style: player.style,
+    gender: player.gender,
     teamId: player.teamId,
     x: player.x,
     z: player.z,
@@ -415,7 +454,8 @@ function startMatch(playerIds, mode) {
       weaponId: profile.weaponId,
       vehicleId: profile.vehicleId,
       vehicleIndex: null,
-      style: index % OPERATOR_STYLES,
+      style: profileView(profile).style,
+      gender: profile.gender,
       teamId: playerParty.get(playerId) || playerId,
       x,
       z,
@@ -704,6 +744,15 @@ function setupSocket(socket) {
     persistProfiles();
     socket.emit("profile:state", profileView(profile));
   });
+  socket.on("profile:gender", (payload) => {
+    if (socket.data.matchId) return;
+    if (payload?.gender !== "male" && payload?.gender !== "female") return;
+    profile.gender = payload.gender;
+    persistProfiles();
+    socket.emit("profile:state", profileView(profile));
+    const code = playerParty.get(profile.id);
+    if (code && parties.has(code)) emitParty(parties.get(code));
+  });
   socket.on("solo:start", (payload) => {
     if (socket.data.matchId) return;
     const mission = SOLO_MISSIONS.find((entry) => entry.id === payload?.missionId);
@@ -972,7 +1021,7 @@ app.use((req, res, next) => {
     res.setHeader("Access-Control-Allow-Origin", origin);
     res.setHeader("Vary", "Origin");
     res.setHeader("Access-Control-Allow-Methods", "GET,POST,OPTIONS");
-    res.setHeader("Access-Control-Allow-Headers", "Content-Type");
+    res.setHeader("Access-Control-Allow-Headers", "Content-Type, Authorization, X-Profile-Id");
     res.setHeader("Access-Control-Max-Age", "600");
   }
   if (req.method === "OPTIONS") {
@@ -1059,7 +1108,102 @@ app.get("/api/status", (_req, res) => {
   res.json({
     online: connectedPlayers.size,
     queued: queue.reduce((count, group) => count + group.members.length, 0),
+    imageGenerationAvailable: Boolean(OPENAI_API_KEY),
   });
+});
+app.post("/api/generate-art", async (req, res) => {
+  const profile = authenticateHttpRequest(req, res);
+  if (!profile) return;
+  const type = req.body?.assetType;
+  if (!GENERATED_ART_TYPES.includes(type)) {
+    res.status(400).json({ error: "Choose operator, vehicle, or weapon artwork." });
+    return;
+  }
+  if (!OPENAI_API_KEY) {
+    res.status(503).json({ error: "Set OPENAI_API_KEY on the server to enable generation." });
+    return;
+  }
+
+  const weapon = WEAPONS.find((entry) => entry.id === profile.weaponId);
+  const prompt = type === "operator"
+    ? OPERATOR_ART_PROMPTS[profile.gender]
+    : type === "vehicle"
+      ? VEHICLE_ART_PROMPT
+      : `First-person view of a tactical operator holding a hyper-realistic ${weapon?.name || "custom tactical firearm"}, weathered matte black polymer and brushed gunmetal steel, intricate mechanical details, realistic scratches and edge wear, tactical holographic sight and flashlight attachment, natural Florida sunlight casting sharp shadows, ray-traced reflections, photorealistic, 8k resolution, cinematic depth of field --ar 16:9${weapon?.category === "shotgun" ? " Game-ready hard-surface 3D model reference of a modern tactical shotgun with separate magazine, bolt, trigger, and sights. Clean PBR UV layout, realistic metallic roughness and edge wear, no floating parts, no baked-in muzzle flash." : ""}`;
+  const size = type === "operator" && profile.gender === "female" ? "1008x1792" : "1792x1008";
+  const controller = new AbortController();
+  const timeout = setTimeout(() => controller.abort(), 120_000);
+
+  try {
+    const upstream = await fetch("https://api.openai.com/v1/images/generations", {
+      method: "POST",
+      headers: { Authorization: `Bearer ${OPENAI_API_KEY}`, "Content-Type": "application/json" },
+      body: JSON.stringify({
+        model: OPENAI_IMAGE_MODEL,
+        prompt,
+        size,
+        quality: "high",
+        output_format: "png",
+        n: 1,
+        safety_identifier: crypto.createHash("sha256").update(profile.id).digest("hex"),
+      }),
+      signal: controller.signal,
+    });
+    if (!upstream.ok) {
+      const status = upstream.status;
+      res.status(status === 401 ? 503 : status === 429 ? 429 : 502).json({
+        error: status === 401
+          ? "The image service key is invalid."
+          : status === 429
+            ? "The image provider rate limit or account quota was reached."
+            : "The image provider could not generate that artwork.",
+      });
+      return;
+    }
+    const result = await upstream.json();
+    const encodedImage = result.data?.[0]?.b64_json;
+    if (typeof encodedImage !== "string") {
+      res.status(502).json({ error: "The image provider returned an invalid image." });
+      return;
+    }
+    const image = Buffer.from(encodedImage, "base64");
+    if (!image.length || image.length > 20 * 1024 * 1024) {
+      res.status(502).json({ error: "The generated image exceeded the supported size." });
+      return;
+    }
+    const previousPath = generatedArtworkPath(profile, type);
+    const previousFilename = profile.artwork?.[type] || null;
+    const filename = `${type}-${crypto.randomUUID()}.png`;
+    const outputPath = path.join(GENERATED_ART_DIR, profile.id, filename);
+    fs.mkdirSync(path.dirname(outputPath), { recursive: true });
+    fs.writeFileSync(outputPath, image, { flag: "wx", mode: 0o600 });
+    profile.artwork[type] = filename;
+    try {
+      persistProfiles();
+    } catch (error) {
+      profile.artwork[type] = previousFilename;
+      fs.unlinkSync(outputPath);
+      throw error;
+    }
+    if (previousPath && fs.existsSync(previousPath)) fs.unlinkSync(previousPath);
+    res.json({ profile: profileView(profile) });
+  } catch (error) {
+    res.status(error.name === "AbortError" ? 504 : 502).json({
+      error: error.name === "AbortError" ? "Image generation timed out." : "Image generation failed.",
+    });
+  } finally {
+    clearTimeout(timeout);
+  }
+});
+app.get("/api/generated-art/:assetType", (req, res) => {
+  const profile = authenticateHttpRequest(req, res);
+  if (!profile) return;
+  const type = req.params.assetType;
+  if (!GENERATED_ART_TYPES.includes(type)) return res.sendStatus(404);
+  const filePath = generatedArtworkPath(profile, type);
+  if (!filePath || !fs.existsSync(filePath)) return res.sendStatus(404);
+  res.setHeader("Cache-Control", "private, no-store");
+  res.type("png").sendFile(filePath);
 });
 app.get("/api/leaderboard", (_req, res) => {
   res.json(

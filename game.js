@@ -19,6 +19,51 @@ const clock = new THREE.Clock();
 const up = new THREE.Vector3(0, 1, 0);
 const ARENA = 92;
 const MAGAZINE = 30;
+
+class VideoGameCharacter {
+  constructor() {
+    this.name = "Cipher";
+    this.role = "Code Warrior";
+    this.level = 1;
+    this.hp = 100;
+    this.maxHp = 100;
+    this.mp = 50;
+    this.maxMp = 50;
+    this.attack = 18;
+    this.defense = 12;
+    this.speed = 15;
+    this.skills = ["Binary Slash", "Matrix Shield", "Code Overload"];
+    this.sprite = "img/Screenshot%202026-12-24%20143649.png";
+    this.color = "#00ffaa";
+  }
+
+  takeDamage(amount) {
+    const damage = Math.max(0, amount - this.defense);
+    this.hp = Math.max(0, this.hp - damage);
+    return damage;
+  }
+
+  heal(amount) {
+    this.hp = Math.min(this.maxHp, this.hp + amount);
+  }
+
+  isAlive() {
+    return this.hp > 0;
+  }
+
+  levelUp() {
+    this.level += 1;
+    this.maxHp += 20;
+    this.hp = this.maxHp;
+    this.maxMp += 10;
+    this.mp = this.maxMp;
+    this.attack += 5;
+    this.defense += 3;
+    this.speed += 2;
+  }
+}
+
+const cipher = new VideoGameCharacter();
 const keys = new Set();
 const colliders = [];
 const remotePlayers = new Map();
@@ -27,6 +72,8 @@ const vehiclePhotos = new Map();
 const bullets = [];
 const effects = [];
 const profileStorageKey = "warfront.operator";
+const GENERATED_ART_TYPES = ["operator", "vehicle", "weapon"];
+const generatedArtworkUrls = new Map();
 const serverBase = window.WARFRONT_SERVER_URL || window.location.origin;
 const apiUrl = (path) => new URL(path, serverBase).href;
 const savedProfile = readSavedProfile();
@@ -46,7 +93,7 @@ let triggerHeld = false;
 let soundOn = true;
 let ammo = MAGAZINE;
 let reserve = 120;
-let health = 100;
+let health = cipher.hp;
 let armor = 100;
 let kills = 0;
 let matchSeconds = 0;
@@ -60,6 +107,7 @@ let cameraYaw = 0;
 let cameraPitch = 0.18;
 let profile = null;
 let weaponInfo = null;
+let imageGenerationAvailable = false;
 let authMode = "login";
 let accountPending = false;
 let activeVehicle = null;
@@ -432,9 +480,16 @@ function createRifle(parent, style, weaponId = "kalashnikov") {
   const weapon = new THREE.Group();
   const spec = profile?.weapons?.find((entry) => entry.id === weaponId);
   const accentColor = spec ? Number.parseInt(spec.color.slice(1), 16) : 0xf6c978;
-  const metal = mat(style % 3 === 1 ? 0x343c38 : 0x262d2d, 0.48, 0.55);
-  const polymer = mat(style % 2 === 0 ? 0x44443a : 0x3b3b35, 0.75);
-  const detail = mat(accentColor, 0.42, 0.38);
+  const metal = mat(0x292d2c, 0.68, 0.72);
+  const polymer = mat(style % 2 === 0 ? 0x202321 : 0x292b28, 0.84, 0.08);
+  const detail = mat(0x777c76, 0.42, 0.58);
+  const opticGlass = new THREE.MeshStandardMaterial({
+    color: accentColor,
+    emissive: accentColor,
+    emissiveIntensity: 0.22,
+    metalness: 0.48,
+    roughness: 0.22,
+  });
   const barrelLength = spec?.category === "sniper" || spec?.category === "harpoon" ? 0.94
     : spec?.category === "pistol" ? 0.42
       : spec?.category === "shotgun" || spec?.category === "heavy" ? 0.58
@@ -442,7 +497,9 @@ function createRifle(parent, style, weaponId = "kalashnikov") {
   box(weapon, [0.14, 0.16, 0.42], [0, 0, 0.48], metal);
   box(weapon, [0.115, 0.12, 0.38], [0, 0.01, 0.82], polymer);
   box(weapon, [0.12, 0.1, 0.32], [0, -0.025, 0.15], polymer);
-  box(weapon, [0.1, 0.26, 0.16], [0, -0.17, 0.49], metal).rotation.x = -0.12;
+  const magazine = box(weapon, [0.1, 0.26, 0.16], [0, -0.17, 0.49], metal);
+  magazine.name = "weapon-magazine";
+  magazine.rotation.x = -0.12;
   box(weapon, [0.12, 0.22, 0.11], [0, -0.17, 0.87], metal);
   box(weapon, [0.07, 0.3, 0.09], [0, -0.16, 0.15], detail);
   cylinder(weapon, 0.035, 0.035, barrelLength, [0, 0.01, 0.91 + barrelLength / 2], metal, 9).rotation.x = Math.PI / 2;
@@ -452,10 +509,31 @@ function createRifle(parent, style, weaponId = "kalashnikov") {
   box(weapon, [0.17, 0.075, 0.12], [0, 0.25, 0.53], polymer);
   box(weapon, [0.045, 0.15, 0.045], [0, 0.2, 0.21], detail);
   box(weapon, [0.12, 0.1, 0.17], [0, 0.17, 0.21], metal);
+  box(weapon, [0.14, 0.025, 0.25], [0, 0.13, 0.72], metal);
+  box(weapon, [0.11, 0.12, 0.1], [0, 0.23, 0.63], metal);
+  box(weapon, [0.065, 0.07, 0.018], [0, 0.235, 0.684], opticGlass, false);
+  cylinder(weapon, 0.045, 0.045, 0.2, [0.15, 0.04, 0.72], polymer, 10).rotation.x = Math.PI / 2;
+  cylinder(weapon, 0.052, 0.052, 0.025, [0.15, 0.04, 0.82], detail, 10).rotation.x = Math.PI / 2;
+  for (const [x, y, z, length] of [[-0.055, 0.11, 0.75, 0.1], [0.06, -0.07, 0.5, 0.08], [-0.04, 0.02, 0.3, 0.06]]) {
+    box(weapon, [0.008, 0.008, length], [x, y, z], detail, false);
+  }
   if (spec?.category === "sniper") {
     cylinder(weapon, 0.09, 0.09, 0.34, [0, 0.21, 0.82], metal, 8);
   } else if (spec?.category === "shotgun") {
     cylinder(weapon, 0.026, 0.026, barrelLength, [0.09, 0.035, 0.91 + barrelLength / 2], detail, 8).rotation.x = Math.PI / 2;
+    const bolt = box(weapon, [0.16, 0.045, 0.12], [0, 0.085, 0.48], detail);
+    bolt.name = "shotgun-bolt";
+    const boltHandle = cylinder(weapon, 0.022, 0.022, 0.12, [0.082, 0.065, 0.48], metal, 8);
+    boltHandle.name = "shotgun-bolt-handle";
+    boltHandle.rotation.z = Math.PI / 2;
+    const trigger = box(weapon, [0.018, 0.105, 0.025], [0, -0.13, 0.57], detail);
+    trigger.name = "shotgun-trigger";
+    const triggerGuard = new THREE.Mesh(new THREE.TorusGeometry(0.065, 0.009, 5, 12), metal);
+    triggerGuard.position.set(0, -0.13, 0.57);
+    triggerGuard.name = "shotgun-trigger-guard";
+    weapon.add(triggerGuard);
+    const pump = box(weapon, [0.2, 0.13, 0.26], [0, -0.02, 0.9], polymer);
+    pump.name = "shotgun-pump";
   } else if (spec?.category === "crossbow") {
     box(weapon, [0.78, 0.08, 0.09], [0, 0.13, 0.56], detail);
   }
@@ -522,15 +600,20 @@ function segmentBetween(parent, start, end, radius, material) {
   return segment;
 }
 
-function createCharacter(style = 0, weaponId = "kalashnikov") {
+function createCharacter(style = 0, weaponId = "kalashnikov", gender = "male") {
   const group = new THREE.Group();
   const look = operatorLooks[style % operatorLooks.length];
-  const cloth = mat(look.cloth, 0.76);
-  const armor = mat(look.armor, 0.42, 0.34);
+  const isFemale = gender === "female";
+  const femaleJackets = [0x17191e, 0x24202a, 0x202629, 0x2c1d20, 0x24262c, 0x1d2928];
+  const femaleHair = [0x211b1a, 0x30231f, 0x1b1919, 0x382820, 0x241c1c, 0x302a26];
+  const cloth = mat(isFemale ? 0x202126 : look.cloth, isFemale ? 0.62 : 0.86, isFemale ? 0.16 : 0.04);
+  const armor = mat(isFemale ? femaleJackets[style % femaleJackets.length] : look.armor, isFemale ? 0.52 : 0.74, isFemale ? 0.22 : 0.08);
   const skin = mat(look.skin, 0.82);
-  const trim = mat(look.accent, 0.4, 0.24);
-  const hair = mat(0x1684c4, 0.58);
-  const boots = mat(0x171d22, 0.72, 0.08);
+  const trim = mat(isFemale ? 0x8f253d : 0xd4b15f, 0.42, 0.38);
+  const hair = mat(isFemale ? femaleHair[style % femaleHair.length] : 0x493429, 0.72, 0.03);
+  const boots = mat(isFemale ? 0x343034 : 0x283342, 0.78, 0.04);
+  const pants = mat(isFemale ? 0x333039 : 0x43516a, 0.84, 0.03);
+  const undershirt = mat(isFemale ? 0x3a282d : 0xe4e0d4, 0.82, 0.02);
   const makeEllipsoid = (position, scale, material, segments = 12) => {
     const mesh = new THREE.Mesh(new THREE.SphereGeometry(1, segments, 10), material);
     mesh.position.set(...position);
@@ -542,8 +625,18 @@ function createCharacter(style = 0, weaponId = "kalashnikov") {
   };
 
   cylinder(group, 0.28, 0.39, 0.76, [0, 1.36, 0], cloth, 10);
-  cylinder(group, 0.38, 0.48, 0.74, [0, 0.79, -0.12], armor, 10);
+  cylinder(group, 0.38, 0.48, 0.74, [0, 0.79, -0.12], boots, 10);
   box(group, [0.66, 0.58, 0.34], [0, 1.39, 0.08], armor);
+  if (isFemale) {
+    box(group, [0.2, 0.34, 0.08], [0, 1.46, 0.275], undershirt, false);
+    box(group, [0.2, 0.3, 0.09], [-0.15, 1.47, 0.28], armor, false);
+    box(group, [0.2, 0.3, 0.09], [0.15, 1.47, 0.28], armor, false);
+    cylinder(group, 0.15, 0.17, 0.09, [0, 1.82, 0.08], trim, 12);
+  } else {
+    box(group, [0.23, 0.42, 0.06], [0, 1.43, 0.285], undershirt, false);
+    box(group, [0.17, 0.43, 0.07], [-0.17, 1.43, 0.28], cloth, false);
+    box(group, [0.17, 0.43, 0.07], [0.17, 1.43, 0.28], cloth, false);
+  }
   box(group, [0.48, 0.35, 0.08], [0, 1.48, 0.27], trim, false);
   box(group, [0.58, 0.13, 0.38], [0, 1.01, 0.04], boots);
   box(group, [0.12, 0.15, 0.06], [0, 1.01, 0.25], trim, false);
@@ -570,6 +663,24 @@ function createCharacter(style = 0, weaponId = "kalashnikov") {
   hairCap.position.set(0, 2.19, -0.005);
   hairCap.castShadow = true;
   group.add(hairCap);
+  if (isFemale) {
+    for (const side of [-1, 1]) {
+      makeEllipsoid([side * 0.2, 2.02, 0], [0.075, 0.28, 0.12], hair);
+      const hoop = new THREE.Mesh(new THREE.TorusGeometry(0.065, 0.012, 6, 14), trim);
+      hoop.position.set(side * 0.255, 2.01, 0.035);
+      hoop.rotation.y = Math.PI / 2;
+      group.add(hoop);
+    }
+    for (const [x, y] of [[-0.065, 2.075], [0.045, 2.02]]) {
+      makeEllipsoid([x, y, 0.244], [0.012, 0.012, 0.008], boots, 6);
+    }
+  } else {
+    makeEllipsoid([0, 2.005, 0.235], [0.13, 0.055, 0.02], boots, 8);
+    const chain = new THREE.Mesh(new THREE.TorusGeometry(0.12, 0.009, 5, 18), trim);
+    chain.position.set(0, 1.76, 0.09);
+    chain.rotation.x = Math.PI / 2;
+    group.add(chain);
+  }
   for (const [x, y, z, angle] of [
     [-0.16, 2.31, 0.01, -0.32],
     [-0.06, 2.37, 0.01, -0.12],
@@ -595,8 +706,8 @@ function createCharacter(style = 0, weaponId = "kalashnikov") {
     segmentBetween(group, [side * 0.43, 1.54, 0.1], [side * 0.48, 1.3, 0.35], 0.12, cloth);
     segmentBetween(group, [side * 0.48, 1.3, 0.35], [side * 0.24, 1.2, 0.62], 0.105, armor);
     makeEllipsoid([side * 0.24, 1.18, 0.62], [0.09, 0.1, 0.09], skin);
-    makeEllipsoid([side * 0.2, 0.55, 0.03], [0.17, 0.31, 0.18], armor);
-    segmentBetween(group, [side * 0.2, 0.55, 0.03], [side * 0.21, 0.16, 0.05], 0.105, cloth);
+    makeEllipsoid([side * 0.2, 0.55, 0.03], [0.17, 0.31, 0.18], pants);
+    segmentBetween(group, [side * 0.2, 0.55, 0.03], [side * 0.21, 0.16, 0.05], 0.105, pants);
     box(group, [0.27, 0.16, 0.4], [side * 0.21, 0.09, 0.12], boots);
     box(group, [0.32, 0.12, 0.25], [side * 0.2, 0.58, 0.16], armor);
   }
@@ -607,11 +718,11 @@ function createCharacter(style = 0, weaponId = "kalashnikov") {
   return group;
 }
 
-function makePlayer(style = 0, weaponId = profile?.weaponId) {
-  const mesh = createCharacter(style, weaponId);
+function makePlayer(style = 0, weaponId = profile?.weaponId, gender = profile?.gender || "male") {
+  const mesh = createCharacter(style, weaponId, gender);
   mesh.position.set(0, 0, 6);
   scene.add(mesh);
-  return { mesh, position: mesh.position, speed: 8.2, radius: 0.7 };
+  return { mesh, position: mesh.position, character: cipher, speed: 8.2, radius: 0.7 };
 }
 
 function namePlate(name, teammate) {
@@ -637,7 +748,7 @@ function namePlate(name, teammate) {
 }
 
 function makeRemotePlayer(data) {
-  const mesh = createCharacter(data.style, data.weaponId);
+  const mesh = createCharacter(data.style, data.weaponId, data.gender);
   mesh.position.set(data.x, 0, data.z);
   mesh.rotation.y = data.yaw;
   mesh.add(namePlate(data.name, teammateIds.has(data.id)));
@@ -1428,6 +1539,99 @@ function readSavedProfile() {
   return {};
 }
 
+function clearGeneratedArtworkPreview(type) {
+  const previousUrl = generatedArtworkUrls.get(type);
+  if (previousUrl) URL.revokeObjectURL(previousUrl);
+  generatedArtworkUrls.delete(type);
+  if (type === "operator") {
+    document.querySelector(".operator-image").src = document.querySelector(".operator-image").dataset.defaultSrc;
+  } else {
+    const preview = document.querySelector(`#${type}-preview`);
+    preview.style.removeProperty("background-image");
+    preview.style.removeProperty("background-size");
+    preview.style.removeProperty("background-position");
+    preview.style.removeProperty("opacity");
+  }
+}
+
+function clearAllGeneratedArtworkPreviews() {
+  GENERATED_ART_TYPES.forEach(clearGeneratedArtworkPreview);
+}
+
+async function loadGeneratedArtwork(type) {
+  if (!profile?.artwork?.[type]) {
+    clearGeneratedArtworkPreview(type);
+    return;
+  }
+  const credentials = readSavedProfile();
+  try {
+    const response = await fetch(apiUrl(`/api/generated-art/${type}`), {
+      headers: {
+        Authorization: `Bearer ${credentials.token || ""}`,
+        "X-Profile-Id": credentials.id || "",
+      },
+    });
+    if (!response.ok) throw new Error(`Artwork request failed: ${response.status}`);
+    const blobUrl = URL.createObjectURL(await response.blob());
+    const previousUrl = generatedArtworkUrls.get(type);
+    if (previousUrl) URL.revokeObjectURL(previousUrl);
+    generatedArtworkUrls.set(type, blobUrl);
+    if (type === "operator") {
+      document.querySelector(".operator-image").src = blobUrl;
+    } else {
+      const preview = document.querySelector(`#${type}-preview`);
+      preview.style.backgroundImage = `url("${blobUrl}")`;
+      preview.style.backgroundSize = "cover";
+      preview.style.backgroundPosition = "center";
+      preview.style.opacity = "1";
+    }
+  } catch (error) {
+    console.error(`Could not load ${type} artwork.`, error);
+  }
+}
+
+function setImageGenerationAvailability(available) {
+  for (const type of GENERATED_ART_TYPES) {
+    const button = document.querySelector(`#generate-${type}-art`);
+    if (button) {
+      button.disabled = !available || !profile || button.dataset.busy === "true";
+      button.title = available
+        ? "Generate local concept artwork using the server API."
+        : "Set OPENAI_API_KEY on the server to enable generation.";
+    }
+  }
+}
+
+async function generateArtwork(type, button) {
+  if (!profile) return;
+  const credentials = readSavedProfile();
+  button.dataset.busy = "true";
+  button.textContent = "GENERATING...";
+  setImageGenerationAvailability(imageGenerationAvailable);
+  try {
+    const response = await fetch(apiUrl("/api/generate-art"), {
+      method: "POST",
+      headers: {
+        Authorization: `Bearer ${credentials.token || ""}`,
+        "Content-Type": "application/json",
+        "X-Profile-Id": credentials.id || "",
+      },
+      body: JSON.stringify({ assetType: type }),
+    });
+    const result = await response.json();
+    if (!response.ok) throw new Error(result.error || "Image generation failed.");
+    renderProfile(result.profile);
+    GENERATED_ART_TYPES.forEach(loadGeneratedArtwork);
+    toast(`${type.toUpperCase()} ART GENERATED`);
+  } catch (error) {
+    toast(error.message);
+  } finally {
+    delete button.dataset.busy;
+    button.textContent = `GENERATE ${type.toUpperCase()} ART`;
+    setImageGenerationAvailability(imageGenerationAvailable);
+  }
+}
+
 function renderProfile(nextProfile) {
   profile = nextProfile;
   accountPending = false;
@@ -1452,7 +1656,13 @@ function renderProfile(nextProfile) {
     return option;
   }));
   vehicleSelect.value = String(profile.vehicleId);
+  document.querySelector("#operator-gender").value = profile.gender;
   updateLoadoutPreviews();
+  setImageGenerationAvailability(imageGenerationAvailable);
+  GENERATED_ART_TYPES.forEach(loadGeneratedArtwork);
+  document.querySelector("#player-avatar-image").src = cipher.sprite;
+  document.querySelector(".player-info small").textContent =
+    `${cipher.name.toUpperCase()} · LV ${String(cipher.level).padStart(2, "0")}`;
   document.querySelector("#solo-mission").replaceChildren(...(profile.soloMissions || []).map((mission) => {
     const option = document.createElement("option");
     option.value = mission.id;
@@ -1486,11 +1696,16 @@ function updateLoadoutPreviews() {
   const vehicleColumn = vehicleId % 5;
   const vehicleRow = Math.floor(vehicleId / 5);
   const weaponPreview = document.querySelector("#weapon-preview");
-  weaponPreview.style.backgroundSize = `${weaponColumns * 100}% 400%`;
-  weaponPreview.style.backgroundPosition =
-    `${(weaponColumn / (weaponColumns - 1)) * 100}% ${weaponRow * (100 / 3)}%`;
-  document.querySelector("#vehicle-preview").style.backgroundPosition =
-    `${vehicleColumn * 25}% ${vehicleRow * (100 / 3)}%`;
+  if (!generatedArtworkUrls.has("weapon")) {
+    weaponPreview.style.backgroundSize = `${weaponColumns * 100}% 400%`;
+    weaponPreview.style.backgroundPosition =
+      `${(weaponColumn / (weaponColumns - 1)) * 100}% ${weaponRow * (100 / 3)}%`;
+  }
+  const vehiclePreview = document.querySelector("#vehicle-preview");
+  if (!generatedArtworkUrls.has("vehicle")) {
+    vehiclePreview.style.backgroundPosition =
+      `${vehicleColumn * 25}% ${vehicleRow * (100 / 3)}%`;
+  }
   document.querySelector(".armory-card strong").textContent = weaponInfo?.name || "FIELD WEAPON";
   document.querySelector(".armory-card span").textContent =
     `${weaponInfo?.type?.toUpperCase() || "PRIMARY"} // ${weaponInfo?.magazine || 0} ROUND MAG`;
@@ -1540,6 +1755,41 @@ function renderMissions(missions) {
   }
 }
 
+function renderCharacterSheet() {
+  const sheet = document.querySelector("#cipher-sheet");
+  sheet.style.setProperty("--cipher-color", cipher.color);
+  document.querySelector("#cipher-name").textContent = cipher.name.toUpperCase();
+  document.querySelector("#cipher-role").textContent = cipher.role.toUpperCase();
+  document.querySelector("#cipher-level").textContent = `LEVEL ${String(cipher.level).padStart(2, "0")}`;
+
+  const stats = [
+    ["HP", `${cipher.hp}/${cipher.maxHp}`],
+    ["MP", `${cipher.mp}/${cipher.maxMp}`],
+    ["ATK", cipher.attack],
+    ["DEF", cipher.defense],
+    ["SPD", cipher.speed],
+  ];
+  const statElements = stats.map(([label, value]) => {
+    const stat = document.createElement("div");
+    stat.className = "character-stat";
+    const name = document.createElement("span");
+    name.textContent = label;
+    const number = document.createElement("strong");
+    number.textContent = String(value);
+    stat.append(name, number);
+    return stat;
+  });
+  document.querySelector("#cipher-stats").replaceChildren(...statElements);
+
+  const skills = cipher.skills.map((skill) => {
+    const item = document.createElement("span");
+    item.className = "character-skill";
+    item.textContent = skill.toUpperCase();
+    return item;
+  });
+  document.querySelector("#cipher-skills").replaceChildren(...skills);
+}
+
 async function refreshLeaderboard() {
   try {
     const response = await fetch(apiUrl("/api/leaderboard"));
@@ -1584,9 +1834,13 @@ async function refreshOnlineCount() {
     if (!response.ok) throw new Error(`Status request failed: ${response.status}`);
     const status = await response.json();
     ui.online.textContent = `${status.online} OPERATORS ONLINE`;
+    imageGenerationAvailable = Boolean(status.imageGenerationAvailable);
+    setImageGenerationAvailability(imageGenerationAvailable);
   } catch (error) {
     console.error(error);
     ui.online.textContent = "NETWORK STATUS UNAVAILABLE";
+    imageGenerationAvailable = false;
+    setImageGenerationAvailability(false);
   }
 }
 
@@ -1614,7 +1868,7 @@ function renderSquad(nextSquad) {
     avatar.className = "squad-member-avatar";
     if (member.id === profile?.id) {
       const image = document.createElement("img");
-      image.src = "img/Screenshot%202026-12-24%20143649.png";
+      image.src = cipher.sprite;
       image.alt = "";
       avatar.append(image);
     } else {
@@ -1843,7 +2097,7 @@ function initializeMatch(data) {
     : "NORMAL OPERATION: DUSTFALL";
   teammateIds = new Set(data.teammates);
   const self = data.players.find((entry) => entry.id === selfId);
-  resetGame(self?.style ?? profile?.style ?? 0, self?.weaponId ?? profile?.weaponId);
+  resetGame(self?.style ?? profile?.style ?? 0, self?.weaponId ?? profile?.weaponId, self?.gender ?? profile?.gender);
   setupVehicles(data.vehicles || VEHICLE_STARTS);
   if (self) {
     player.position.set(self.x, 0, self.z);
@@ -1907,7 +2161,7 @@ function startSoloMission(missionId) {
   soloBotFireTime = 0;
   soloHudText = "";
   teammateIds.clear();
-  resetGame(profile.style, profile.weaponId);
+  resetGame(profile.style, profile.weaponId, profile.gender);
   setupVehicles();
   player.position.set(-90, 22.4, 0);
   player.mesh.rotation.y = Math.PI;
@@ -1937,6 +2191,7 @@ function startSoloMission(missionId) {
       id: `bot-${index}`,
       name: `HOSTILE-${String(index + 1).padStart(2, "0")}`,
       style: (profile.style + index + 1) % operatorLooks.length,
+      gender: index % 2 === 0 ? "female" : "male",
       weaponId: profile.weaponId,
       x,
       z,
@@ -2084,7 +2339,7 @@ function animate() {
   renderer.render(scene, camera);
 }
 
-function resetGame(style = 0, weaponId = profile?.weaponId) {
+function resetGame(style = 0, weaponId = profile?.weaponId, gender = profile?.gender) {
   if (transportPlane) scene.remove(transportPlane);
   transportPlane = null;
   dropParachute = null;
@@ -2100,7 +2355,7 @@ function resetGame(style = 0, weaponId = profile?.weaponId) {
   effects.forEach((effect) => scene.remove(effect.mesh));
   bullets.length = 0;
   effects.length = 0;
-  player = makePlayer(style, weaponId);
+  player = makePlayer(style, weaponId, gender);
   health = 100;
   armor = 100;
   setAmmo(weaponInfo?.magazine || MAGAZINE, weaponInfo?.reserve || 120);
@@ -2186,6 +2441,7 @@ function handleResize() {
 }
 
 addEnvironment();
+renderCharacterSheet();
 player = makePlayer(0);
 player.mesh.visible = false;
 renderSquad(null);
@@ -2234,7 +2490,9 @@ document.querySelector("#logout-button").addEventListener("click", async () => {
     const result = await response.json();
     if (!response.ok) throw new Error(result.error || "Sign out failed.");
     clearSavedCredentials();
+    clearAllGeneratedArtworkPreviews();
     profile = null;
+    setImageGenerationAvailability(imageGenerationAvailable);
     socket.disconnect();
     socket.auth = {};
     document.querySelector("#account-tools").classList.add("hidden");
@@ -2252,6 +2510,19 @@ document.querySelector("#weapon-select").addEventListener("change", (event) => {
 document.querySelector("#vehicle-select").addEventListener("change", (event) => {
   updateLoadoutPreviews();
   if (profile) socket.emit("profile:vehicle", { vehicleId: Number(event.target.value) });
+});
+for (const type of GENERATED_ART_TYPES) {
+  document.querySelector(`#generate-${type}-art`).addEventListener("click", (event) => {
+    generateArtwork(type, event.currentTarget);
+  });
+}
+for (const type of GENERATED_ART_TYPES) {
+  document.querySelector(`#generate-${type}-art`).addEventListener("click", (event) => {
+    generateArtwork(type, event.currentTarget);
+  });
+}
+document.querySelector("#operator-gender").addEventListener("change", (event) => {
+  if (profile) socket.emit("profile:gender", { gender: event.target.value });
 });
 document.querySelector("#vehicle-button").addEventListener("click", enterVehicle);
 document.querySelector("#reload-button").addEventListener("click", reload);
@@ -2341,7 +2612,9 @@ socket.on("connect_error", (error) => {
   document.querySelector("#account-submit").disabled = false;
   if (error.message === "AUTH_REQUIRED") {
     clearSavedCredentials();
+    clearAllGeneratedArtworkPreviews();
     profile = null;
+    setImageGenerationAvailability(imageGenerationAvailable);
     showAccountScreen("Your session expired. Sign in to continue.");
   } else {
     ui.online.textContent = "SERVER UNAVAILABLE · RUN npm start";
@@ -2356,12 +2629,16 @@ socket.on("disconnect", () => {
 socket.on("auth:error", (payload) => {
   console.error(payload.message);
   clearSavedCredentials();
+  clearAllGeneratedArtworkPreviews();
   profile = null;
+  setImageGenerationAvailability(imageGenerationAvailable);
   showAccountScreen(payload.message);
 });
 socket.on("auth:revoked", (payload) => {
   clearSavedCredentials();
+  clearAllGeneratedArtworkPreviews();
   profile = null;
+  setImageGenerationAvailability(imageGenerationAvailable);
   socket.disconnect();
   showAccountScreen(payload.message || "Your session ended. Sign in again.");
 });

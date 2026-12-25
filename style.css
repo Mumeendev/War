@@ -236,6 +236,16 @@ body:not(.in-match) .hud { display: none; }
 .operator-copy { position: relative; z-index: 2; width: 62%; margin-left: 38%; padding: 35px 36px 30px 10px; }
 .operator-copy h1 { margin: 17px 0; font-size: clamp(53px, 5.5vw, 76px); letter-spacing: -1px; line-height: .79; }
 .operator-copy p { max-width: 365px; margin: 0; color: #b9bcae; font: 12px/1.7 var(--mono); }
+.character-sheet { max-width: 350px; margin-top: 10px; padding: 9px 10px; border: 1px solid rgba(0, 255, 170, .24); border-left: 2px solid var(--cipher-color, #00ffaa); background: rgba(7, 15, 12, .66); }
+.character-sheet-top { display: flex; align-items: center; justify-content: space-between; gap: 8px; }
+.character-sheet-top strong, .character-sheet-top small { display: block; }
+.character-sheet-top strong { color: var(--cipher-color, #00ffaa); font: 12px var(--display); letter-spacing: 1px; }
+.character-sheet-top small, .character-sheet-top > span { color: #9ca99d; font: 7px var(--mono); letter-spacing: .7px; }
+.character-stat-grid { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 6px; margin-top: 8px; }
+.character-stat { display: flex; justify-content: space-between; gap: 3px; padding: 4px 5px; background: rgba(255, 255, 255, .035); color: #9da699; font: 7px var(--mono); }
+.character-stat strong { color: #e0e4d8; font-weight: 500; white-space: nowrap; }
+.character-skill-list { display: flex; flex-wrap: wrap; gap: 4px; margin-top: 7px; }
+.character-skill { padding: 4px 5px; border: 1px solid rgba(0, 255, 170, .17); color: #b7c6b9; font: 6px var(--mono); letter-spacing: .35px; }
 .mode-picker { display: flex; gap: 7px; max-width: 350px; margin-top: 14px; }
 .mode-choice { display: flex; flex: 1; flex-direction: column; gap: 3px; padding: 7px 9px; border: 1px solid rgba(219, 223, 205, .15); background: rgba(9, 14, 11, .52); text-align: left; cursor: pointer; transition: .18s; }
 .mode-choice strong { color: #c7cbbb; font-size: 10px; letter-spacing: .7px; }
@@ -250,6 +260,14 @@ body:not(.in-match) .hud { display: none; }
 .name-field input::placeholder, .join-code input::placeholder, .squad-chat input::placeholder { color: #757d70; }
 .name-field button, .join-code button, .squad-chat button { border: 0; background: rgba(230, 155, 66, .16); color: var(--orange); font: 9px var(--mono); cursor: pointer; }
 .name-field button { padding: 0 13px; border-left: 1px solid rgba(221, 224, 204, .16); }
+.character-picker { max-width: 350px; margin-top: 10px; }
+.character-picker label { display: block; margin-bottom: 5px; color: #a5aa9a; font: 7px var(--mono); letter-spacing: 1px; }
+.character-picker select { width: 100%; height: 30px; padding: 0 6px; border: 1px solid rgba(221, 224, 204, .2); outline: none; background: rgba(7, 12, 9, .78); color: var(--paper); font: 7px var(--mono); }
+.character-picker select:focus { border-color: var(--orange); }
+.art-generation-button { position: relative; z-index: 2; min-height: 27px; margin-top: 6px; padding: 0 8px; border: 1px solid rgba(230, 155, 66, .43); background: rgba(10, 15, 12, .8); color: var(--orange); font: 7px var(--mono); letter-spacing: .3px; cursor: pointer; }
+.art-generation-button:hover:not(:disabled) { background: rgba(230, 155, 66, .18); }
+.art-generation-button:disabled { color: #788074; border-color: rgba(221, 224, 204, .12); cursor: not-allowed; }
+.armory-generate-button { margin-left: auto; align-self: end; white-space: nowrap; }
 .operator-copy .primary-button { width: min(350px, 100%); margin-top: 14px; }
 .operator-copy .controls-hint { font-size: 7px; margin-top: 13px; white-space: nowrap; }
 .operator-copy .text-button { margin: 5px 0 0; padding-left: 0; }
@@ -401,6 +419,7 @@ body:not(.in-match) .hud { display: none; }
   .operator-copy .eyebrow { font-size: 7px; letter-spacing: 1px; }
   .operator-copy .controls-hint { display: none; }
   .operator-copy .primary-button { min-width: 0; height: 40px; font-size: 10px; }
+  .character-sheet { padding: 7px; }
   .name-field { margin-top: 13px; }
   .mode-picker { margin-top: 10px; }
   .mode-choice { padding: 6px; }

@@ -145,13 +145,21 @@
           <div class="lobby-main">
             <div class="operator-hero">
               <div class="operator-image-wrap">
-                <img class="operator-image" src="img/Screenshot%202026-12-24%20143649.png" alt="Warfront operator in field armor" />
-                <div class="operator-image-tag">FIELD OPERATIVE // 01</div>
+                <img class="operator-image" src="img/Screenshot%202026-12-24%20143649.png" data-default-src="img/Screenshot%202026-12-24%20143649.png" alt="Warfront operator preview" />
+                <div class="operator-image-tag">CIPHER // CODE WARRIOR</div>
               </div>
               <div class="operator-copy">
                 <div class="eyebrow"><span></span> SOLO OPERATIONS // RANKED PvP</div>
                 <h1>ENTER THE<br /><em>WARZONE.</em></h1>
-                <p>Train alone against hostile bots or squad up for ranked online operations.</p>
+                <p>Deploy as Cipher, a level-one Code Warrior. Train against hostile bots or squad up for ranked operations.</p>
+                <section id="cipher-sheet" class="character-sheet" aria-label="Cipher character profile">
+                  <div class="character-sheet-top">
+                    <div><strong id="cipher-name"></strong><small id="cipher-role"></small></div>
+                    <span id="cipher-level"></span>
+                  </div>
+                  <div id="cipher-stats" class="character-stat-grid"></div>
+                  <div id="cipher-skills" class="character-skill-list" aria-label="Character skills"></div>
+                </section>
                 <div class="mode-picker" role="group" aria-label="Choose game mode">
                   <button id="mode-normal" class="mode-choice selected" type="button"><strong>NORMAL</strong><small>SOLO · MISSIONS VS BOTS</small></button>
                   <button id="mode-ranked" class="mode-choice" type="button"><strong>RANKED</strong><small>COMPETE · EARN RANK POINTS</small></button>
@@ -160,10 +168,19 @@
                   <label for="callsign">YOUR CALLSIGN</label>
                   <div><input id="callsign" maxlength="18" autocomplete="nickname" placeholder="Choose an operator name" /><button id="save-name" type="button">SAVE</button></div>
                 </div>
+                <div class="character-picker">
+                  <label for="operator-gender">OPERATOR CHARACTER</label>
+                  <select id="operator-gender" aria-label="Choose male or female operator">
+                    <option value="male">MALE OPERATOR</option>
+                    <option value="female">FEMALE OPERATOR</option>
+                  </select>
+                  <button id="generate-operator-art" class="art-generation-button" type="button" disabled>GENERATE OPERATOR ART</button>
+                </div>
                 <div class="loadout-pickers">
                   <label>PRIMARY WEAPON<select id="weapon-select" aria-label="Choose weapon"><option value="kalashnikov">KALASHNIKOV VARIANT</option></select></label>
                   <label>VEHICLE SKIN<select id="vehicle-select" aria-label="Choose vehicle skin"><option value="0">APACHE</option></select></label>
                 </div>
+                <button id="generate-vehicle-art" class="art-generation-button" type="button" disabled>GENERATE VEHICLE ART</button>
                 <div class="solo-mission-picker"><label for="solo-mission">SOLO MISSION</label><select id="solo-mission"><option value="bot-clear">BOT CLEAR · ELIMINATE 8 HOSTILES</option></select></div>
                 <button id="start-button" class="primary-button" type="button"><span>FIND A MATCH</span><b>→</b></button>
                 <button id="cancel-queue" class="text-button hidden" type="button">CANCEL SEARCH</button>
@@ -199,6 +216,7 @@
             <section class="armory-card">
               <div><small>FIELD ARMORY</small><strong>VANGUARD<br />ASSAULT RIFLE</strong><span>5.56 × 45 MM // AUTO</span></div>
               <div id="weapon-preview" class="asset-preview weapon-preview" aria-hidden="true"></div>
+              <button id="generate-weapon-art" class="art-generation-button armory-generate-button" type="button" disabled>GENERATE WEAPON ART</button>
             </section>
             <section class="armory-card vehicle-card">
               <div><small>FIELD GARAGE</small><strong id="vehicle-title">APACHE<br />RECON VEHICLE</strong><span>20 OPERATOR VEHICLE SKINS</span></div>
